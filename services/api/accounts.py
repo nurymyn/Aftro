@@ -7,7 +7,6 @@ import json
 import os
 import re
 import secrets
-from contextlib import contextmanager
 from threading import BoundedSemaphore
 from typing import Literal
 from urllib.error import HTTPError, URLError
@@ -17,8 +16,9 @@ from urllib.request import urlopen
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
+
+from db import database
 
 router = APIRouter(prefix="/api/v1/auth")
 COOKIE = "aftro_session"
@@ -53,18 +53,6 @@ class MeasuredRoom(BaseModel):
     height: float = Field(ge=1.8, le=6, allow_inf_nan=False)
     source: Literal["camera", "manual"]
     finish: Literal["before", "warm", "light"] = "warm"
-
-
-@contextmanager
-def database():
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        raise HTTPException(503, "accounts_unavailable")
-    try:
-        with psycopg.connect(url, row_factory=dict_row, connect_timeout=3) as connection:
-            yield connection
-    except (psycopg.OperationalError, psycopg.errors.UndefinedTable) as error:
-        raise HTTPException(503, "accounts_unavailable") from error
 
 
 def identifier_value(raw: str) -> tuple[str, str]:
@@ -143,6 +131,8 @@ def new_session(connection, request: Request, account_id: int) -> str:
         connection.execute("DELETE FROM aftro_sessions WHERE token_hash = %s", (previous,))
     token = secrets.token_urlsafe(32)
     connection.execute("DELETE FROM aftro_sessions WHERE expires_at <= now()")
+    # Expired rate-limit windows restart on the next attempt, so their rows can go.
+    connection.execute("DELETE FROM aftro_auth_attempts WHERE window_start <= now() - interval '10 minutes'")
     connection.execute(
         "INSERT INTO aftro_sessions VALUES (%s, %s, now() + (%s * interval '1 second'))",
         (token_hash(token), account_id, SESSION_AGE),
