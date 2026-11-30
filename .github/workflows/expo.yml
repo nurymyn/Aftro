@@ -1,0 +1,68 @@
+name: Expo app
+
+on:
+  pull_request:
+    paths:
+      - 'apps/expo/**'
+      - 'apps/web-preview/**'
+      - '.github/workflows/expo.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/expo/**'
+      - 'apps/web-preview/**'
+      - '.github/workflows/expo.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/expo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npx expo install --check
+      - run: npm run typecheck
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-room.mjs
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-local-account.mjs
+      - run: npm run export
+
+  android-development:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/expo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+      - run: npm install --no-audit --no-fund
+      - run: npm run prepare:preview
+      - run: npx expo prebuild --platform android --no-install
+        env:
+          CI: '1'
+      - run: sdkmanager --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006'
+      - run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon
+        working-directory: apps/expo/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aftro-android-development
+          path: apps/expo/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

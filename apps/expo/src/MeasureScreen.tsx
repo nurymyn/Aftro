@@ -1,0 +1,123 @@
+import { Camera } from 'expo-camera';
+import { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { copy, type Language } from './copy';
+import { fitsSofa, parseMeasurement, type Room } from './room';
+import { roomScanner } from './roomScanner';
+import { scanLayout } from './scanLayout';
+import { Button, Field, Status, Switcher, layout } from './ui';
+
+export function MeasureScreen({ language, initial, mode, onMode, onCamera, onResult }: {
+  language: Language;
+  initial: Room | null;
+  mode: 'camera' | 'manual';
+  onMode: (mode: 'camera' | 'manual') => void;
+  onCamera: (phoneHeight: number, ceilingHeight: number) => void;
+  onResult: (room: Room) => void;
+}) {
+  const text = copy[language];
+  const [width, setWidth] = useState(initial ? String(initial.width) : '');
+  const [length, setLength] = useState(initial ? String(initial.length) : '');
+  const [height, setHeight] = useState(String(initial?.height ?? 2.8));
+  const [phone, setPhone] = useState('');
+  const [error, setError] = useState(false);
+  const [supported, setSupported] = useState<boolean | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    void roomScanner?.isSupported().then((available) => {
+      if (mounted.current) setSupported(available);
+    }).catch(() => {
+      if (mounted.current) setSupported(false);
+    });
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function scanRoom() {
+    if (!roomScanner || !supported || scanning) return;
+    const fallbackHeight = parseMeasurement(height, 1.8, 6);
+    if (Platform.OS === 'android' && fallbackHeight === null) {
+      setError(true);
+      return;
+    }
+    setError(false);
+    setScanError(null);
+    setScanning(true);
+    try {
+      const permission = await Camera.requestCameraPermissionsAsync();
+      if (!mounted.current) return;
+      if (!permission.granted) { setScanError('autoScanPermission'); return; }
+      const result = await roomScanner.startScan({
+        hint: text.autoScanHint, cancel: text.autoScanCancel, finish: text.autoScanFinish, walls: text.autoScanWalls,
+      });
+      if (result == null || !mounted.current) return;
+      const measured = scanLayout(typeof result === 'string' ? JSON.parse(result) : result, fallbackHeight ?? Number.NaN);
+      if (!measured) { setScanError('autoScanIncomplete'); return; }
+      const sofa = initial?.sofa;
+      onResult({ ...measured, source: 'camera', finish: initial?.finish ?? 'warm',
+        sofa: sofa && fitsSofa(measured, sofa) ? sofa : undefined });
+    } catch {
+      if (mounted.current) setScanError('autoScanFailed');
+    } finally {
+      if (mounted.current) setScanning(false);
+    }
+  }
+
+  function submit() {
+    const h = parseMeasurement(height, 1.8, 6);
+    if (mode === 'camera') {
+      const p = parseMeasurement(phone, 0.35, 2.2);
+      if (p !== null && h !== null) onCamera(p, h);
+      else setError(true);
+      return;
+    }
+    const w = parseMeasurement(width, 0.8, 20);
+    const d = parseMeasurement(length, 0.8, 20);
+    if (w === null || d === null || h === null) {
+      setError(true);
+      return;
+    }
+    const dimensions = { width: w, length: d, height: h };
+    const sofa = initial?.sofa;
+    onResult({ ...dimensions, source: 'manual', finish: initial?.finish ?? 'warm',
+      sofa: sofa && fitsSofa(dimensions, sofa) ? sofa : undefined });
+  }
+
+  return (
+    <KeyboardAvoidingView style={layout.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={layout.scroll} keyboardShouldPersistTaps="handled">
+        <Text accessibilityRole="header" style={layout.title}>{text.setup}</Text>
+        <Switcher options={[{ id: 'camera', name: text.measureCamera }, { id: 'manual', name: text.manual }]}
+          value={mode} onChange={(value) => { onMode(value); setError(false); }} />
+        <View style={layout.panel}>
+          {mode === 'camera' ? <>
+            <Text style={layout.body}>{text.cameraHint}</Text>
+            <Field label={text.phoneHeight + ' · ' + text.meters} keyboardType="decimal-pad"
+              placeholder="1.40" value={phone} maxLength={6} onChangeText={setPhone} />
+            <Text style={layout.body}>{text.heightHelp}</Text>
+          </> : <>
+            <Field label={text.width + ' · ' + text.meters} keyboardType="decimal-pad"
+              value={width} maxLength={6} onChangeText={setWidth} />
+            <Field label={text.length + ' · ' + text.meters} keyboardType="decimal-pad"
+              value={length} maxLength={6} onChangeText={setLength} />
+          </>}
+          <Field label={text.height + ' · ' + text.meters} keyboardType="decimal-pad"
+            value={height} maxLength={6} onChangeText={setHeight} />
+          {mode === 'camera' && <Text style={layout.body}>{text.ceilingHelp}</Text>}
+          {error && <Status error>{text.invalidSize}</Status>}
+          <Button label={mode === 'camera' ? text.measureCamera : text.preview} onPress={submit} disabled={scanning} />
+        </View>
+        {roomScanner && <View style={layout.panel}>
+          {supported && Platform.OS === 'android' && <Text style={layout.body}>{text.autoScanFallback}</Text>}
+          {supported === false && <Text style={layout.body}>{text.autoScanUnsupported}</Text>}
+          <Button label={scanning ? text.autoScanning : text.autoScan} disabled={supported !== true || scanning}
+            onPress={() => void scanRoom()} />
+          {scanError && <Status error>{text[scanError]}</Status>}
+        </View>}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
