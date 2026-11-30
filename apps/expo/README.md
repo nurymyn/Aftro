@@ -37,8 +37,10 @@ API's SMS verification and needs its Twilio configuration. Sign-in and sign-up
 on a new installation use the same accounts as the browser preview. After
 successful authentication, the phone keeps a password verifier for local sign-in.
 To register an account created in an older offline-only version, select
-**Register** and use its existing email or phone number and password. Saved rooms
-stay with the account that created them.
+**Register**. Using its existing password keeps its saved rooms with the
+registered account. A different password can create a new server account if
+the address is available. The original rooms still open with the original
+password on that phone.
 
 If registration cannot reach Aftro, open `http://127.0.0.1:8000/health/live`
 on the computer. If that works, open the same path using the computer's Wi-Fi

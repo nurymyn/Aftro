@@ -4,7 +4,7 @@ import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { AccountApiError, accountApiOrigin, createAccountApi, type AccountApiIssue } from './accountApi';
 import { copy, type Language } from './copy';
 import { maxPasswordLength, minPasswordLength, normalizeIdentifier, type AccountIdentity, type LocalAccount, type LoginMethod } from './credentials';
-import { activateLocalAccount, cacheSharedAccount, findLocalAccount, verifyLocalPassword } from './localAccount';
+import { activateLocalAccount, cacheSharedAccount, findAlternateLocalAccount, findLocalAccount, verifyLocalPassword } from './localAccount';
 import { Brand, Button, Field, LanguagePicker, Status, Switcher, colors, layout, roomImages } from './ui';
 
 const api = createAccountApi(accountApiOrigin(
@@ -93,22 +93,30 @@ export function AuthScreen({ account, language, onLanguage, onAuth, onOnlineAuth
         onAuth(await activateLocalAccount(existing, account));
         return;
       }
-      if (existing && !existing.serverLinked && (!registering || !await verifyLocalPassword(existing, password))) {
-        setError('incorrectLogin');
+      const alternate = existing && await findAlternateLocalAccount(existing);
+      if (!registering && alternate && await verifyLocalPassword(alternate, password)) {
+        onAuth(await activateLocalAccount(alternate, account));
         return;
       }
+      const legacy = existing?.serverLinked ? alternate : existing;
+      const shared = existing?.serverLinked ? existing : alternate;
+      const promote = registering && !shared ? legacy : null;
+      let verifiedLegacy = false;
       try {
         await api.authenticate(mode, credentials);
       } catch (failure) {
-        if (!registering || !existing || existing.serverLinked ||
-          !(failure instanceof AccountApiError) || failure.issue !== 'accountExists') throw failure;
+        if (!promote || !(failure instanceof AccountApiError) || failure.issue !== 'accountExists' ||
+          !await verifyLocalPassword(promote, password)) throw failure;
         await api.authenticate('login', { identifier: normalized, password });
+        verifiedLegacy = true;
       }
-      if (existing && !existing.serverLinked) {
-        onAuth(await activateLocalAccount({ ...existing, serverLinked: true }, account));
+      if (promote && (verifiedLegacy || await verifyLocalPassword(promote, password))) {
+        onAuth(await activateLocalAccount({ ...promote, serverLinked: true }, account));
         return;
       }
-      onOnlineAuth({ method, identifier: normalized }, () => cacheSharedAccount(method, normalized, password, account));
+      // A new server account cannot inherit offline rooms without the offline password.
+      const identity: AccountIdentity = { method, identifier, roomScope: shared?.roomScope ?? (legacy ? 'server' : undefined) };
+      onOnlineAuth(identity, () => cacheSharedAccount(identity, password, account));
     });
   }
 

@@ -2,7 +2,7 @@ import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 
 export type LoginMethod = 'email' | 'phone';
-export type AccountIdentity = { method: LoginMethod; identifier: string };
+export type AccountIdentity = { method: LoginMethod; identifier: string; roomScope?: 'server' };
 export type LocalAccount = AccountIdentity & {
   version: 1; salt: string; verifier: string; serverLinked?: true;
 };
@@ -26,7 +26,8 @@ export function readAccount(raw: string): LocalAccount {
     typeof value.identifier !== 'string' || normalizeIdentifier(value.method, value.identifier) !== value.identifier ||
     typeof value.salt !== 'string' || !/^[0-9a-f]{32}$/.test(value.salt) ||
     typeof value.verifier !== 'string' || !/^[0-9a-f]{64}$/.test(value.verifier) ||
-    (value.serverLinked !== undefined && value.serverLinked !== true)) {
+    (value.serverLinked !== undefined && value.serverLinked !== true) ||
+    (value.roomScope !== undefined && (value.roomScope !== 'server' || value.serverLinked !== true))) {
     throw new Error('Invalid local account');
   }
   return value;
