@@ -7,10 +7,11 @@ import { AuthScreen } from './AuthScreen';
 import { CameraScreen } from './CameraScreen';
 import { copy, isLanguage, type Language } from './copy';
 import type { AccountIdentity, LocalAccount } from './credentials';
+import { LiveCameraPanel } from './LiveCameraPanel';
 import { loadLocalAccount } from './localAccount';
 import { claimLegacyRoom, restoreRoom, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen } from './MeasureScreen';
-import { sampleRoom, type Room } from './room';
+import { sampleRoom, type Finish, type Room } from './room';
 import { RoomScreen } from './RoomScreen';
 import { Brand, Button, LanguagePicker, Status, colors, layout, roomImages } from './ui';
 
@@ -35,6 +36,7 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
   const [saveError, setSaveError] = useState(false);
   const [shareError, setShareError] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [liveFinish, setLiveFinish] = useState<Finish>('warm');
 
   useEffect(() => {
     let active = true;
@@ -108,6 +110,7 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
             <Button label={text.start} onPress={() => beginMeasure()} />
           </View>
         </View>
+        <LiveCameraPanel text={text} finish={liveFinish} onFinish={setLiveFinish} />
         {lastRoom && <View style={layout.panel}>
           <Text style={layout.label}>{text.recent}</Text>
           <Text style={layout.body}>{lastRoom.width} × {lastRoom.length} {text.meters}</Text>
