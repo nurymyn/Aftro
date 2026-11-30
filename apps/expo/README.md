@@ -35,10 +35,10 @@ deployed API, set the variable to its HTTPS origin.
 Create an account with email and a password. Phone registration uses the
 API's SMS verification and needs its Twilio configuration. Sign-in and sign-up
 on a new installation use the same accounts as the browser preview. After
-successful authentication, the phone keeps a password verifier for local
-sign-in. For an account made in an older offline-only version, choose
-**Move existing account** on the sign-in screen and enter its login and password.
-The password verifier stays on the phone.
+successful authentication, the phone keeps a password verifier for local sign-in.
+To register an account created in an older offline-only version, select
+**Register** and use its existing email or phone number and password. Saved rooms
+stay with the account that created them.
 
 If registration cannot reach Aftro, open `http://127.0.0.1:8000/health/live`
 on the computer. If that works, open the same path using the computer's Wi-Fi

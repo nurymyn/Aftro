@@ -3,8 +3,8 @@ import { useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AccountApiError, accountApiOrigin, createAccountApi, type AccountApiIssue } from './accountApi';
 import { copy, type Language } from './copy';
-import { maxPasswordLength, minPasswordLength, normalizeIdentifier, type LocalAccount, type LoginMethod } from './credentials';
-import { cacheSharedAccount, markAccountShared, verifyLocalPassword } from './localAccount';
+import { maxPasswordLength, minPasswordLength, normalizeIdentifier, type AccountIdentity, type LocalAccount, type LoginMethod } from './credentials';
+import { activateLocalAccount, cacheSharedAccount, findLocalAccount, verifyLocalPassword } from './localAccount';
 import { Brand, Button, Field, LanguagePicker, Status, Switcher, colors, layout, roomImages } from './ui';
 
 const api = createAccountApi(accountApiOrigin(
@@ -13,12 +13,13 @@ const api = createAccountApi(accountApiOrigin(
   Constants.expoConfig?.hostUri,
 ));
 
-type AuthMode = 'login' | 'register' | 'link';
+type AuthMode = 'login' | 'register';
 type ErrorKey = AccountApiIssue | 'passwordMismatch' | 'accountUnavailable';
 
-export function AuthScreen({ account, language, onLanguage, onAuth }: {
+export function AuthScreen({ account, language, onLanguage, onAuth, onOnlineAuth }: {
   account: LocalAccount | null; language: Language; onLanguage: (locale: Language) => void;
   onAuth: (account: LocalAccount) => void;
+  onOnlineAuth: (identity: AccountIdentity, cache: () => Promise<LocalAccount>) => void;
 }) {
   const text = copy[language];
   const [mode, setMode] = useState<AuthMode>(account ? 'login' : 'register');
@@ -32,11 +33,12 @@ export function AuthScreen({ account, language, onLanguage, onAuth }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
   const submitting = useRef(false);
-  const phoneVerification = method === 'phone' && mode !== 'login';
-  const action = mode === 'register' ? text.signUp : mode === 'link' ? text.linkAccount : text.signIn;
-  const modeOptions: { id: AuthMode; name: string }[] = [{ id: 'login', name: text.signIn }];
-  if (!account) modeOptions.push({ id: 'register', name: text.signUp });
-  else if (!account.serverLinked) modeOptions.push({ id: 'link', name: text.linkAccount });
+  const registering = mode === 'register';
+  const phoneVerification = method === 'phone' && registering;
+  const action = registering ? text.signUp : text.signIn;
+  const modeOptions: { id: AuthMode; name: string }[] = [
+    { id: 'login', name: text.signIn }, { id: 'register', name: text.signUp },
+  ];
 
   function resetCode() {
     setCode('');
@@ -62,7 +64,6 @@ export function AuthScreen({ account, language, onLanguage, onAuth }: {
   async function requestPhoneCode() {
     const phone = normalizeIdentifier('phone', identifier);
     if (!phone) { setError('invalidLogin'); return; }
-    if (account && phone !== account.identifier) { setError('incorrectLogin'); return; }
     await run(async () => {
       setCodeSent(false);
       await api.requestPhoneCode(phone);
@@ -74,12 +75,12 @@ export function AuthScreen({ account, language, onLanguage, onAuth }: {
     const normalized = normalizeIdentifier(method, identifier);
     if (!normalized) { setError('invalidLogin'); return; }
     const length = Array.from(password).length;
-    if (mode === 'register' && (length < minPasswordLength || length > maxPasswordLength)) {
+    if (registering && (length < minPasswordLength || length > maxPasswordLength)) {
       setError('passwordLength');
       return;
     }
-    if (mode === 'register' && password !== confirmation) { setError('passwordMismatch'); return; }
-    if ((account && normalized !== account.identifier) || !length || length > maxPasswordLength) {
+    if (registering && password !== confirmation) { setError('passwordMismatch'); return; }
+    if (!length || length > maxPasswordLength) {
       setError('incorrectLogin');
       return;
     }
@@ -87,23 +88,27 @@ export function AuthScreen({ account, language, onLanguage, onAuth }: {
 
     await run(async () => {
       const credentials = { identifier: normalized, password, code: phoneVerification ? code.trim() : undefined };
-      if (account) {
-        if (!await verifyLocalPassword(account, password)) { setError('incorrectLogin'); return; }
-        if (mode === 'link') {
-          try {
-            await api.authenticate('register', credentials);
-          } catch (failure) {
-            if (!(failure instanceof AccountApiError) || failure.issue !== 'accountExists') throw failure;
-            await api.authenticate('login', { identifier: normalized, password });
-          }
-          onAuth(await markAccountShared(account));
-        } else {
-          onAuth(account);
-        }
+      const existing = await findLocalAccount(method, normalized, account);
+      if (!registering && existing && await verifyLocalPassword(existing, password)) {
+        onAuth(await activateLocalAccount(existing, account));
         return;
       }
-      await api.authenticate(mode === 'register' ? 'register' : 'login', credentials);
-      onAuth(await cacheSharedAccount(method, normalized, password));
+      if (existing && !existing.serverLinked && (!registering || !await verifyLocalPassword(existing, password))) {
+        setError('incorrectLogin');
+        return;
+      }
+      try {
+        await api.authenticate(mode, credentials);
+      } catch (failure) {
+        if (!registering || !existing || existing.serverLinked ||
+          !(failure instanceof AccountApiError) || failure.issue !== 'accountExists') throw failure;
+        await api.authenticate('login', { identifier: normalized, password });
+      }
+      if (existing && !existing.serverLinked) {
+        onAuth(await activateLocalAccount({ ...existing, serverLinked: true }, account));
+        return;
+      }
+      onOnlineAuth({ method, identifier: normalized }, () => cacheSharedAccount(method, normalized, password, account));
     });
   }
 
@@ -114,21 +119,23 @@ export function AuthScreen({ account, language, onLanguage, onAuth }: {
         <Image source={roomImages.warm} style={styles.banner} />
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={layout.title}>{action}</Text>
-          <Text style={layout.body}>{account && !account.serverLinked ? text.localAccount : text.sharedAccount}</Text>
+          <Text style={layout.body}>{registering ? text.registerAccount : text.sharedAccount}</Text>
         </View>
         <View style={layout.panel}>
-          {modeOptions.length > 1 && <Switcher options={modeOptions} value={mode} onChange={(next) => {
+          <Switcher options={modeOptions} value={mode} onChange={(next) => {
             if (busy || next === mode) return;
             setMode(next);
+            setPassword('');
+            setConfirmation('');
             resetCode();
-          }} />}
-          {!account && <Switcher options={[{ id: 'email', name: text.email }, { id: 'phone', name: text.phone }]}
+          }} />
+          <Switcher options={[{ id: 'email', name: text.email }, { id: 'phone', name: text.phone }]}
             value={method} onChange={(next) => {
               if (busy || next === method) return;
               setMethod(next);
               setIdentifier('');
               resetCode();
-            }} />}
+            }} />
           <Field label={text[method]} placeholder={method === 'phone' ? '+7 700 000 00 00' : 'name@example.com'}
             autoCapitalize="none" autoCorrect={false}
             autoComplete={method === 'phone' ? 'tel' : 'email'}

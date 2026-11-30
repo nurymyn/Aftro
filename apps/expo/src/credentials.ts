@@ -2,8 +2,9 @@ import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 
 export type LoginMethod = 'email' | 'phone';
-export type LocalAccount = {
-  version: 1; method: LoginMethod; identifier: string; salt: string; verifier: string; serverLinked?: true;
+export type AccountIdentity = { method: LoginMethod; identifier: string };
+export type LocalAccount = AccountIdentity & {
+  version: 1; salt: string; verifier: string; serverLinked?: true;
 };
 
 export const minPasswordLength = 15;

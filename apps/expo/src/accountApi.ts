@@ -51,10 +51,10 @@ const responseIssues: Partial<Record<string, AccountApiIssue>> = {
 type AccountCredentials = { identifier: string; password: string; code?: string };
 
 export function createAccountApi(origin: string | null) {
-  async function post(path: string, body: Record<string, string | undefined>) {
+  async function post(path: string, body: Record<string, string | undefined>, timeoutMs: number) {
     if (!origin) throw new AccountApiError('apiAddressMissing');
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(`${origin}/api/v1/auth/${path}`, {
         method: 'POST',
@@ -80,7 +80,7 @@ export function createAccountApi(origin: string | null) {
   }
 
   async function authenticate(mode: 'register' | 'login', credentials: AccountCredentials) {
-    const account = await post(mode, credentials);
+    const account = await post(mode, credentials, credentials.code ? 15000 : 6000);
     const kind = credentials.identifier.includes('@') ? 'email' : 'phone';
     if (account?.identifier !== credentials.identifier || account.kind !== kind) {
       throw new AccountApiError('apiUnavailable');
@@ -90,7 +90,7 @@ export function createAccountApi(origin: string | null) {
   return {
     authenticate,
     async requestPhoneCode(phone: string) {
-      const result = await post('phone-code', { phone });
+      const result = await post('phone-code', { phone }, 15000);
       if (result?.sent !== true) throw new AccountApiError('apiUnavailable');
     },
   };

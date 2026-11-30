@@ -1,14 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AuthScreen } from './AuthScreen';
 import { CameraScreen } from './CameraScreen';
 import { copy, isLanguage, type Language } from './copy';
-import type { LocalAccount } from './credentials';
+import type { AccountIdentity, LocalAccount } from './credentials';
 import { loadLocalAccount } from './localAccount';
-import { restoreRoom, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
+import { claimLegacyRoom, restoreRoom, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen } from './MeasureScreen';
 import { sampleRoom, type Room } from './room';
 import { RoomScreen } from './RoomScreen';
@@ -18,8 +18,8 @@ type Page = 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile';
 const homeTabs = ['home', 'scan', 'profile'] as const;
 const languageKey = 'aftro.language';
 
-function Workspace({ language, onLanguage, onSignOut }: {
-  language: Language; onLanguage: (locale: Language) => void; onSignOut: () => void;
+function Workspace({ account, language, onLanguage, onSignOut }: {
+  account: AccountIdentity; language: Language; onLanguage: (locale: Language) => void; onSignOut: () => void;
 }) {
   const text = copy[language];
   const [page, setPage] = useState<Page>('home');
@@ -38,11 +38,11 @@ function Workspace({ language, onLanguage, onSignOut }: {
 
   useEffect(() => {
     let active = true;
-    void restoreRoom().then((result) => {
+    void restoreRoom(account).then((result) => {
       if (active && result) setLastRoom((previous) => previous ?? result);
     });
     return () => { active = false; };
-  }, []);
+  }, [account]);
 
   function openRoom(result: Room, isSample = false, id: string | null = null) {
     setRoom(result);
@@ -65,7 +65,7 @@ function Workspace({ language, onLanguage, onSignOut }: {
     setSaving(true);
     setSaveError(false);
     try {
-      const stored = await saveLocalRoom(room, roomId);
+      const stored = await saveLocalRoom(account, room, roomId);
       setLastRoom(stored);
       setRoomId(stored.id);
       setSavedRoom(room);
@@ -172,7 +172,8 @@ function Aftro() {
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>('kk');
   const [account, setAccount] = useState<LocalAccount | null>(null);
-  const [signedIn, setSignedIn] = useState(false);
+  const [session, setSession] = useState<AccountIdentity | null>(null);
+  const pendingCache = useRef<Promise<void> | null>(null);
   const [accountError, setAccountError] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -188,7 +189,8 @@ function Aftro() {
     let active = true;
     setReady(false);
     setAccountError(false);
-    void loadLocalAccount().then((stored) => {
+    void loadLocalAccount().then(async (stored) => {
+      if (stored) await claimLegacyRoom(stored);
       if (active) setAccount(stored);
     }).catch(() => {
       if (active) setAccountError(true);
@@ -203,6 +205,21 @@ function Aftro() {
     void AsyncStorage.setItem(languageKey, locale).catch(() => {});
   }
 
+  function openOnlineSession(identity: AccountIdentity, cache: () => Promise<LocalAccount>) {
+    setSession(identity);
+    // Let the workspace render before deriving the versioned offline password verifier.
+    pendingCache.current = new Promise<void>((resolve) => setTimeout(resolve, 300))
+      .then(cache)
+      .then(setAccount)
+      .catch(() => { /* The verified online session can still use the app. */ })
+      .finally(() => { pendingCache.current = null; });
+  }
+
+  async function signOut() {
+    await pendingCache.current;
+    setSession(null);
+  }
+
   return (
     <SafeAreaView style={layout.screen}>
       <StatusBar style="dark" />
@@ -211,10 +228,12 @@ function Aftro() {
           <Status error>{copy[language].accountUnavailable}</Status>
           <Button label={copy[language].retry} onPress={() => setAttempt((current) => current + 1)} />
         </View>
-        : signedIn ? <Workspace language={language} onLanguage={chooseLanguage} onSignOut={() => setSignedIn(false)} />
-        : <AuthScreen account={account} language={language} onLanguage={chooseLanguage} onAuth={(verified) => {
+        : session ? <Workspace account={session} language={language} onLanguage={chooseLanguage}
+          onSignOut={() => void signOut()} />
+        : <AuthScreen account={account} language={language} onLanguage={chooseLanguage} onOnlineAuth={openOnlineSession}
+          onAuth={(verified) => {
           setAccount(verified);
-          setSignedIn(true);
+          setSession(verified);
         }} />}
     </SafeAreaView>
   );
