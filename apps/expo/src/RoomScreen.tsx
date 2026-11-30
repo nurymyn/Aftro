@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { AppCopy, Language } from './copy';
+import { LiveCameraPanel } from './LiveCameraPanel';
 import { RoomPreview } from './PreviewScreen';
 import { fitsSofa, roomQuantities, sofas, type Finish, type Room, type Sofa } from './room';
 import { Button, Status, Switcher, colors, layout, roomImages } from './ui';
@@ -62,6 +63,7 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
       {sofaControls}
       <Button label={text.preview} onPress={onFull} disabled={failed} />
       <Text style={layout.body}>{text.resultHelp}</Text>
+      <LiveCameraPanel text={text} finish={room.finish} onFinish={onFinish} />
       <View style={layout.panel}>
         <Text style={layout.label}>{text.review}</Text>
         <Text style={layout.body}>
