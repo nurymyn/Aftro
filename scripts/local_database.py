@@ -52,6 +52,19 @@ def prepare_database(dsn: str) -> str:
         with connection.transaction():
             connection.execute((catalog / "001_create_catalog.sql").read_text(encoding="utf-8"))
             connection.execute((catalog / "002_seed_demo_catalog.sql").read_text(encoding="utf-8"))
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS aftro_schema_migrations (
+                name text PRIMARY KEY,
+                applied_at timestamptz NOT NULL DEFAULT now()
+            )
+            """
+        )
+        applied = {row[0] for row in connection.execute("SELECT name FROM aftro_schema_migrations")}
         for migration in sorted(migrations.glob("*.sql")):
+            if migration.name in applied:
+                continue
+            # Each migration file manages its own transaction and is safe to repeat.
             connection.execute(migration.read_text(encoding="utf-8"))
+            connection.execute("INSERT INTO aftro_schema_migrations (name) VALUES (%s)", (migration.name,))
         return connection.info.dbname

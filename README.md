@@ -64,6 +64,34 @@ You can also open `apps/web-preview/index.html` directly for a stand-alone
 design review with the sample catalog. The browser saves the selected finish
 on the current device.
 
+## Automated tests
+
+The API tests create a temporary PostgreSQL database, run against it and
+remove it afterwards. The PostgreSQL role needs permission to create databases.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r services/api/requirements-dev.txt
+$env:PGPASSWORD = "<PostgreSQL password>"
+.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m ruff check .
+```
+
+`PGHOST`, `PGPORT` and `PGUSER` select another server or role. GitHub Actions
+runs the same tests, lint and the existing end-to-end checks on every pull
+request.
+
+## Health and operations
+
+`/health/live` reports that the process is running. `/health/ready` also
+checks PostgreSQL and the schema, so use it for uptime or load balancer
+checks. `scripts/start-local.py` applies each new file in `database/migrations`
+once and lists it in `aftro_schema_migrations`.
+
+The API keeps up to 10 PostgreSQL connections per process; set
+`AFTRO_DB_POOL_SIZE` to change this. Behind a reverse proxy, set
+`FORWARDED_ALLOW_IPS` to the proxy address so sign-in rate limits use each
+client's own address.
+
 ## Project status
 
 The browser supports before-and-after comparison and finish selection today.

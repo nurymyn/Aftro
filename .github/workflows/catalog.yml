@@ -28,7 +28,13 @@ jobs:
         run: |
           sudo systemctl start postgresql.service
           sudo -u postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE aftro_ci WITH LOGIN CREATEDB PASSWORD 'aftro-ci-local'"
-          python -m pip install -r services/api/requirements.txt
+          python -m pip install -r services/api/requirements-dev.txt
+      - name: Lint Python
+        run: ruff check .
+      - name: Run API tests
+        env:
+          PGHOST: 127.0.0.1
+        run: pytest
       - name: Import a room directly into PostgreSQL
         run: python scripts/check-room-import.py
       - name: Prepare and reopen the catalog
