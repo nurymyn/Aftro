@@ -94,6 +94,26 @@ npx.cmd eas-cli@latest build --profile development --platform ios
 npm.cmd run start:dev
 ```
 
+## Live camera
+
+The development client also adds **Live camera** on Home and on the room
+plan. Walk around the room with the phone: detected walls, the floor and the
+ceiling are repainted in the chosen finish in real time, while the real light
+and shadows stay visible. Switch finishes at the bottom of the screen, hold
+**Hold: before** to compare with the unfinished room, and take photos.
+**Done** returns to the app, keeps the last finish and lists the photos so
+you can share them.
+
+Android uses ARCore plane detection and draws the floor as wooden planks.
+iPhone uses ARKit with SceneKit. On iPhones that support plane
+classification, doors, windows, tables and seats are left unpainted, and
+people in front of the camera hide the new finish. The live camera needs a
+development build. Expo Go does not show it.
+
+Every pull request that changes the app builds a debug Android APK in
+GitHub Actions (artifact `aftro-android-development`) and checks that the
+iPhone app compiles.
+
 ## Open the saved room in pgAdmin
 
 1. In **Saved**, tap **Export for pgAdmin**. Transfer the JSON file to Windows.
