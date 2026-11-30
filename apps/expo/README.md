@@ -11,8 +11,11 @@ python -m pip install -r services/api/requirements.txt
 python scripts/start-local.py --host 0.0.0.0
 ```
 
-Enter the PostgreSQL role password. Keep that terminal open, then open a
-second PowerShell window in the same Aftro folder and run:
+Enter the PostgreSQL role password and keep that terminal open. PostgreSQL and
+the Python server handle registration. You can open pgAdmin whenever you need
+to inspect the records.
+
+Open a second PowerShell window in the same Aftro folder and run:
 
 ```powershell
 cd apps/expo
@@ -34,8 +37,12 @@ API's SMS verification and needs its Twilio configuration. Sign-in and sign-up
 on a new installation use the same accounts as the browser preview. After
 successful authentication, the phone keeps a password verifier for local
 sign-in. For an account made in an older offline-only version, choose
-**Link to database** on the sign-in screen and enter its login and password.
+**Move existing account** on the sign-in screen and enter its login and password.
 The password verifier stays on the phone.
+
+If registration cannot reach Aftro, open `http://127.0.0.1:8000/health/live`
+on the computer. If that works, open the same path using the computer's Wi-Fi
+IP on the phone. Both should return `{"status":"ok"}`.
 
 In pgAdmin or SQL Shell, connect to the `aftro` database and run:
 
