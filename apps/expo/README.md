@@ -51,6 +51,40 @@ walls. The estimate is for a rectangular room. You can also enter dimensions
 manually. Change the finish, open the full 3D view and save the room on the
 phone when it is ready.
 
+## Automatic room scan on a phone
+
+Build and install Aftro's development client to enable **Measure → Scan room
+automatically**. The regular Expo Go workflow still supports guided corner
+measurement and manual dimensions.
+
+On an ARCore-compatible Android device, the scanner estimates a rectangular
+layout from four detected wall planes. Enter the ceiling height in Measure
+as a fallback. LiDAR-equipped iPhones use RoomPlan to detect walls and door
+openings. The walkthrough uses the resulting dimensions and door positions
+in its rectangular preview.
+
+From `apps/expo` on Windows, build the Android APK with EAS:
+
+```powershell
+npm.cmd install
+npx.cmd eas-cli@latest login
+npx.cmd eas-cli@latest build --profile development --platform android
+npm.cmd run start:dev
+```
+
+The first build prompts for an EAS project if the app has not been linked.
+Install the APK from the build page. Start the Python API as above and connect
+the phone to the Metro development server over the same Wi-Fi.
+
+For a physical iPhone, use an Apple Developer Program team and register the
+phone for signing before building. Enable Developer Mode after installation:
+
+```powershell
+npx.cmd eas-cli@latest device:create
+npx.cmd eas-cli@latest build --profile development --platform ios
+npm.cmd run start:dev
+```
+
 ## Open the saved room in pgAdmin
 
 1. In **Saved**, tap **Export for pgAdmin**. Transfer the JSON file to Windows.

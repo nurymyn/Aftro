@@ -3,12 +3,12 @@ import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import preview from '../.generated/preview.json';
 import type { AppCopy } from './copy';
-import type { Dimensions, Finish, sofas } from './room';
+import type { Dimensions, Door, Finish, Room, sofas } from './room';
 import { Button, colors } from './ui';
 
 type Appearance = { finish: Finish; sofa: typeof sofas.compact | null };
 
-function roomPage(room: Dimensions, initial: Appearance) {
+function roomPage(room: Dimensions & { doors?: Door[] }, initial: Appearance) {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
@@ -100,13 +100,14 @@ else window.ReactNativeWebView?.postMessage('no3d');
 }
 
 export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailable, onSofaPress }: Appearance & {
-  dimensions: Dimensions; text: AppCopy; full?: boolean; onUnavailable: () => void; onSofaPress: () => void;
+  dimensions: Dimensions & Pick<Room, 'scan'>; text: AppCopy; full?: boolean; onUnavailable: () => void; onSofaPress: () => void;
 }) {
   const browser = useRef<WebView<unknown>>(null);
   const initial = useRef({ finish, sofa });
   const { width, length, height } = dimensions;
-  const source = useMemo(() => ({ html: roomPage({ width, length, height }, initial.current) }),
-    [width, length, height]);
+  const doors = dimensions.scan?.doors;
+  const source = useMemo(() => ({ html: roomPage({ width, length, height, doors }, initial.current) }),
+    [width, length, height, doors]);
 
   function setAppearance() {
     browser.current?.injectJavaScript(`window.AftroRoom?.setAppearance(${JSON.stringify({ finish, sofa })}); true;`);

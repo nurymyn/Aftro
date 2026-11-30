@@ -36,12 +36,25 @@ function aftroMesh(finish, room, sofa) {
   if (room) {
     const { width: w, length: d, height: h } = room;
     const left = -w / 2, back = -d / 2;
+    function drawWall(side, length, segment) {
+      const doors = (room.doors ?? []).filter((door) => door.wall === side).sort((a, b) => a.start - b.start);
+      let cursor = 0;
+      for (const door of doors) {
+        const end = Math.min(length, door.start + door.width);
+        const start = Math.max(cursor, door.start);
+        if (end <= start) continue;
+        if (start > cursor) segment(cursor, 0, start - cursor, h);
+        if (door.height < h) segment(start, door.height, end - start, h - door.height);
+        cursor = end;
+      }
+      if (cursor < length) segment(cursor, 0, length - cursor, h);
+    }
     box(left, -0.12, back, w, 0.12, d, theme.floor);
     box(left, h, back, w, 0.08, d, theme.ceiling);
-    box(left - 0.06, 0, back, 0.06, h, d, theme.wall, 0.96);
-    box(w / 2, 0, back, 0.06, h, d, theme.wall, 0.97);
-    box(left, 0, back - 0.06, w, h, 0.06, theme.wall);
-    box(left, 0, d / 2, w, h, 0.06, theme.wall, 0.95);
+    drawWall('left', d, (offset, y, span, height) => box(left - 0.06, y, back + offset, 0.06, height, span, theme.wall, 0.96));
+    drawWall('right', d, (offset, y, span, height) => box(w / 2, y, back + offset, 0.06, height, span, theme.wall, 0.97));
+    drawWall('back', w, (offset, y, span, height) => box(left + offset, y, back - 0.06, span, height, 0.06, theme.wall));
+    drawWall('front', w, (offset, y, span, height) => box(left + offset, y, d / 2, span, height, 0.06, theme.wall, 0.95));
 
     if (finish !== "before") {
       const rows = Math.ceil(w / 0.22);
@@ -49,8 +62,10 @@ function aftroMesh(finish, room, sofa) {
         const x = i * 0.22;
         box(left + x, 0, back, Math.min(0.216, w - x), 0.006, d, theme.floor, 0.90 + (i % 4) * 0.039);
       }
-      box(left, 0, back, w, 0.065, 0.025, theme.trim);
-      for (const x of [left, w / 2 - 0.025]) box(x, 0, back, 0.025, 0.065, d, theme.trim);
+      drawWall('back', w, (offset, y, span) => { if (!y) box(left + offset, 0, back, span, 0.065, 0.025, theme.trim); });
+      for (const [side, x] of [['left', left], ['right', w / 2 - 0.025]]) {
+        drawWall(side, d, (offset, y, span) => { if (!y) box(x, 0, back + offset, 0.025, 0.065, span, theme.trim); });
+      }
       if (sofa) {
         const { width, depth } = sofa;
         const { min: [leftEdge, seatBase, rear], max: [rightEdge] } = aftroSofaBounds(room, sofa);

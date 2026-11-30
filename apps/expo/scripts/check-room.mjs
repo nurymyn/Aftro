@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { estimateRoom, floorPoint, parseMeasurement, roomQuantities } from '../src/room.ts';
+import { scanLayout } from '../src/scanLayout.ts';
 
 const tilt = Math.PI / 6;
 const up = { x: 0, y: Math.cos(tilt), z: Math.sin(tilt) };
@@ -18,4 +19,27 @@ const quantities = roomQuantities({ width: 4, length: 3, height: 2.5 });
 assert.equal(quantities.floor, 12);
 assert.equal(quantities.wall, 35);
 assert.ok(Math.abs(quantities.order - 13.2) < 1e-8);
-console.log('Room checks passed: floor projection, rectangle validation, and material quantities.');
+
+const segment = (x1, z1, x2, z2, top = 2.7) => ({ x1, z1, x2, z2, bottom: 0, top });
+const walls = [segment(-2, -1.5, 2, -1.5), segment(-2, 1.5, 2, 1.5),
+  segment(-2, -1.5, -2, 1.5), segment(2, -1.5, 2, 1.5)];
+const doors = [segment(-0.7, -1.5, 0.2, -1.5, 2.1)];
+const rotate = ({ x1, z1, x2, z2, bottom, top }) => {
+  const c = Math.cos(0.64), s = Math.sin(0.64);
+  return { x1: 3 + c * x1 - s * z1, z1: -4 + s * x1 + c * z1,
+    x2: 3 + c * x2 - s * z2, z2: -4 + s * x2 + c * z2, bottom, top };
+};
+assert.deepEqual(scanLayout({ engine: 'roomplan', walls: walls.map(rotate), doors: doors.map(rotate) }, NaN), {
+  width: 4, length: 3, height: 2.7,
+  scan: { engine: 'roomplan', doors: [{ wall: 'back', start: 1.3, width: 0.9, height: 2.1 }], heightFromScan: true },
+});
+const android = { engine: 'arcore', walls, origin: { x: 0.2, z: 0.1 } };
+assert.deepEqual(scanLayout({ ...android, floor: -1.4, ceiling: 1.3 }, 2.9), {
+  width: 4, length: 3, height: 2.7, scan: { engine: 'arcore', doors: [], heightFromScan: true },
+});
+assert.deepEqual(scanLayout(android, 2.9), {
+  width: 4, length: 3, height: 2.9, scan: { engine: 'arcore', doors: [], heightFromScan: false },
+});
+assert.equal(scanLayout({ ...android, walls: walls.slice(1) }, 2.9), null);
+assert.equal(scanLayout({ ...android, walls: [...walls.slice(1), walls[2]] }, 2.9), null);
+console.log('Room checks passed: floor projection, rectangle validation, material quantities and native scan geometry.');

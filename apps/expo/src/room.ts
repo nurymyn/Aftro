@@ -1,7 +1,9 @@
 export type Finish = 'before' | 'warm' | 'light';
 export type Sofa = 'compact' | 'wide';
 export type Dimensions = { width: number; length: number; height: number };
-export type Room = Dimensions & { source: 'camera' | 'manual'; finish: Finish; sofa?: Sofa };
+export type Door = { wall: 'left' | 'right' | 'back' | 'front'; start: number; width: number; height: number };
+export type RoomScan = { engine: 'arcore' | 'roomplan'; doors: Door[]; heightFromScan: boolean };
+export type Room = Dimensions & { source: 'camera' | 'manual'; finish: Finish; sofa?: Sofa; scan?: RoomScan };
 export type Vector = { x: number; y: number; z: number };
 export type Point = { x: number; z: number };
 

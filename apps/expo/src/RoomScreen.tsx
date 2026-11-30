@@ -13,6 +13,7 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
   const [failed, setFailed] = useState(false);
   const [choosingSofa, setChoosingSofa] = useState(false);
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
+  const measurementLabel = room.source === 'camera' ? text.estimate : text.entered;
   const measures = roomQuantities(room);
   const finishOptions: { id: Finish; name: string }[] =
     (['before', 'warm', 'light'] as const).map((id) => ({ id, name: text[id] }));
@@ -54,7 +55,7 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
     <ScrollView contentContainerStyle={layout.scroll}>
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={layout.title}>{text.result}</Text>
-        <Text style={layout.body}>{sample ? text.sample : room.source === 'camera' ? text.estimate : text.entered}</Text>
+        <Text style={layout.body}>{room.scan ? text.autoScanned : sample ? text.sample : measurementLabel}</Text>
       </View>
       {preview}
       {selector}
@@ -66,6 +67,10 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
         <Text style={layout.body}>
           {format.format(room.width)} × {format.format(room.length)} × {format.format(room.height)} {text.meters}
         </Text>
+        {room.scan && !room.scan.heightFromScan && <Text style={layout.body}>{text.autoScanHeightUsed}</Text>}
+        {room.scan?.engine === 'roomplan' && <Text style={layout.body}>
+          {text.autoScanDoors} {format.format(room.scan.doors.length)}
+        </Text>}
         {([{ label: text.floor, value: measures.floor }, { label: text.walls, value: measures.wall },
           { label: text.materials, value: measures.order }]).map(({ label, value }) => (
           <View key={label} style={styles.measure}>
