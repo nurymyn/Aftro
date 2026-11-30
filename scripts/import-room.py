@@ -14,7 +14,7 @@ from local_database import development_connection, prepare_database
 
 def choose_file() -> Path | None:
     try:
-        from tkinter import Tk, TclError, filedialog
+        from tkinter import TclError, Tk, filedialog
     except ImportError as error:
         raise ValueError("Pass the path to the exported JSON file.") from error
 
