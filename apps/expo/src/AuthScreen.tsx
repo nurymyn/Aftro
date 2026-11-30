@@ -115,7 +115,9 @@ export function AuthScreen({ account, language, onLanguage, onAuth, onOnlineAuth
         return;
       }
       // A new server account cannot inherit offline rooms without the offline password.
-      const identity: AccountIdentity = { method, identifier, roomScope: shared?.roomScope ?? (legacy ? 'server' : undefined) };
+      const identity: AccountIdentity = {
+        method, identifier: normalized, roomScope: shared?.roomScope ?? (legacy ? 'server' : undefined),
+      };
       onOnlineAuth(identity, () => cacheSharedAccount(identity, password, account));
     });
   }
