@@ -129,6 +129,10 @@ function Workspace({ language, onLanguage, onSignOut }: {
           setRoom((current) => current && current.finish !== finish ? { ...current, finish } : current);
           setSaveError(false);
         }}
+        onSofa={(sofa) => {
+          setRoom((current) => current && current.sofa !== sofa ? { ...current, sofa } : current);
+          setSaveError(false);
+        }}
         onFull={() => setPage('tour')} onEdit={() => beginMeasure('manual', room)} onSave={() => void save()} />}
       {page === 'profile' && <ScrollView contentContainerStyle={layout.scroll}>
         <Text accessibilityRole="header" style={layout.title}>{text.profile}</Text>

@@ -9,7 +9,12 @@ function aftroColor(hex) {
   return [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255);
 }
 
-function aftroMesh(finish, room) {
+function aftroSofaBounds(room, sofa) {
+  const back = -room.length / 2 + 0.18;
+  return { min: [-sofa.width / 2, 0.12, back], max: [sofa.width / 2, 0.77, back + sofa.depth] };
+}
+
+function aftroMesh(finish, room, sofa) {
   const theme = aftroPresets[finish];
   const vertices = [];
   function box(x, y, z, w, h, d, hex, variation = 1) {
@@ -46,14 +51,21 @@ function aftroMesh(finish, room) {
       }
       box(left, 0, back, w, 0.065, 0.025, theme.trim);
       for (const x of [left, w / 2 - 0.025]) box(x, 0, back, 0.025, 0.065, d, theme.trim);
-      if (w >= 2.1 && d >= 2.2) {
-        const sofa = Math.min(w * 0.66, 2.6);
-        box(-sofa / 2, 0.12, back + 0.18, sofa, 0.25, 0.70, theme.fabric);
-        box(-sofa / 2, 0.33, back + 0.17, sofa, 0.44, 0.16, theme.fabric, 0.94);
-        for (const x of [-sofa / 2, sofa / 2 - 0.16]) {
-          box(x, 0.32, back + 0.27, 0.16, 0.29, 0.56, theme.fabric);
+      if (sofa) {
+        const { width, depth } = sofa;
+        const { min: [leftEdge, seatBase, rear], max: [rightEdge] } = aftroSofaBounds(room, sofa);
+        box(leftEdge, seatBase, rear, width, 0.25, depth, theme.fabric);
+        box(leftEdge, 0.33, rear, width, 0.44, 0.16, theme.fabric, 0.94);
+        for (const x of [leftEdge, rightEdge - 0.16]) {
+          box(x, 0.32, rear + 0.08, 0.16, 0.29, depth - 0.10, theme.fabric);
         }
-        box(-sofa * 0.43, 0.01, back + 0.91, sofa * 0.86, 0.012, Math.min(d * 0.36, 1.6), theme.rug);
+        const seatCount = width >= 2 ? 3 : 2;
+        const seatWidth = (width - 0.32) / seatCount;
+        for (let i = 0; i < seatCount; i++) {
+          box(leftEdge + 0.17 + i * seatWidth, 0.37, rear + 0.18, seatWidth - 0.02, 0.06, depth - 0.20,
+            theme.fabric, 1.06);
+        }
+        box(-width * 0.43, 0.01, back + 0.91, width * 0.86, 0.012, Math.min(d * 0.36, 1.6), theme.rug);
         box(-0.43, 0.36, back + 1.12, 0.86, 0.06, 0.43, theme.wood);
         box(-0.19, 0.02, back + 1.21, 0.38, 0.34, 0.23, theme.wood);
       }
@@ -229,8 +241,8 @@ function createAftroScene(canvas, room) {
   gl.enable(gl.DEPTH_TEST);
   let meshCount = 0;
 
-  function setFinish(finish) {
-    const geometry = aftroMesh(finish, room);
+  function setFinish(finish, sofa) {
+    const geometry = aftroMesh(finish, room, sofa);
     gl.bindBuffer(gl.ARRAY_BUFFER, meshBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, geometry, gl.STATIC_DRAW);
     meshCount = geometry.length / 9;

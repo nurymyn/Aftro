@@ -1,11 +1,21 @@
 export type Finish = 'before' | 'warm' | 'light';
+export type Sofa = 'compact' | 'wide';
 export type Dimensions = { width: number; length: number; height: number };
-export type Room = Dimensions & { source: 'camera' | 'manual'; finish: Finish };
+export type Room = Dimensions & { source: 'camera' | 'manual'; finish: Finish; sofa?: Sofa };
 export type Vector = { x: number; y: number; z: number };
 export type Point = { x: number; z: number };
 
 export const sampleRoom: Dimensions = { width: 4.5, length: 3.6, height: 2.8 };
 export const meter = (value: number) => Math.round(value * 100) / 100;
+
+export const sofas = {
+  compact: { width: 1.45, depth: 0.70 },
+  wide: { width: 2.25, depth: 0.86 },
+};
+
+export function fitsSofa(room: Dimensions, sofa: Sofa) {
+  return room.width >= 2.1 && room.length >= 2.2 && room.width >= sofas[sofa].width + 0.2;
+}
 
 function dot(a: Vector, b: Vector) {
   return a.x * b.x + a.y * b.y + a.z * b.z;

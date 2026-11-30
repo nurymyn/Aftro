@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { copy, type Language } from './copy';
-import { parseMeasurement, type Room } from './room';
+import { fitsSofa, parseMeasurement, type Room } from './room';
 import { Button, Field, Status, Switcher, layout } from './ui';
 
 export function MeasureScreen({ language, initial, mode, onMode, onCamera, onResult }: {
@@ -33,7 +33,10 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
       setError(true);
       return;
     }
-    onResult({ width: w, length: d, height: h, source: 'manual', finish: initial?.finish ?? 'warm' });
+    const dimensions = { width: w, length: d, height: h };
+    const sofa = initial?.sofa;
+    onResult({ ...dimensions, source: 'manual', finish: initial?.finish ?? 'warm',
+      sofa: sofa && fitsSofa(dimensions, sofa) ? sofa : undefined });
   }
 
   return (

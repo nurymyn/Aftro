@@ -17,10 +17,10 @@ export async function restoreRoom(): Promise<SavedRoom | null> {
 }
 
 export async function saveLocalRoom(room: Room, id: string | null): Promise<SavedRoom> {
-  const { width, length, height, finish, source } = room;
+  const { width, length, height, finish, source, sofa } = room;
   const saved: SavedRoom = {
     schema: 1, id: id ?? randomUUID(), saved_at: new Date().toISOString(),
-    width, length, height, finish, source,
+    width, length, height, finish, source, sofa,
   };
   await AsyncStorage.setItem(storageKey, JSON.stringify(saved));
   return saved;
