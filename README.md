@@ -70,6 +70,8 @@ The browser supports before-and-after comparison and finish selection today.
 The browser's AR screen illustrates on-site alignment. On Expo Go, mark
 three floor corners to estimate the dimensions of a rectangular room,
 then preview finishes and material quantities in a room scaled to those dimensions.
+A development build adds automatic room scanning and a live AR camera that
+repaints real walls and floors in the chosen finish while you walk around.
 The VR prototype uses a procedural room model, with three finish states and
 headset controls for locomotion and finish switching. The 3D walkthrough works
 on a desktop without a headset.
