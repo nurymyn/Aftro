@@ -16,7 +16,7 @@
     },
     "plugins": [
       ["expo-camera", {
-        "cameraPermission": "Aftro uses the camera to scan rooms and measure floor corners.",
+        "cameraPermission": "Aftro uses the camera to scan rooms, measure floor corners and show new finishes on your walls in the live camera.",
         "recordAudioAndroid": false
       }],
       ["expo-sensors", { "motionPermission": "Aftro uses motion sensors to estimate room dimensions." }],
