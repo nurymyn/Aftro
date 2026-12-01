@@ -18,9 +18,12 @@ import { sampleRoom, type Finish, type Room } from './room';
 import { RoomCompare } from './RoomCompare';
 import { RoomScreen } from './RoomScreen';
 import { SearchScreen } from './SearchScreen';
+import { StudioScreen } from './StudioScreen';
+import type { RenderSource } from './studioClient';
+import { studioCopy } from './studioCopy';
 import { ActionRow, Brand, Button, LanguagePicker, Status, colors, layout, roomImages } from './ui';
 
-type Page = 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile' | 'search' | 'admin';
+type Page = 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile' | 'search' | 'admin' | 'studio';
 const homeTabs = ['home', 'scan', 'search', 'profile'] as const;
 const languageKey = 'aftro.language';
 
@@ -30,6 +33,8 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
 }) {
   const text = copy[language];
   const [page, setPage] = useState<Page>('home');
+  const studio = studioCopy[language];
+  const [studioSource, setStudioSource] = useState<RenderSource>('photo');
   const [mode, setMode] = useState<'camera' | 'manual'>('camera');
   const [draft, setDraft] = useState<Room | null>(null);
   const [lastRoom, setLastRoom] = useState<SavedRoom | null>(null);
@@ -108,7 +113,14 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
     }
   }
 
-  const focused = page === 'camera' || page === 'tour' || page === 'admin';
+  function openStudio(source: RenderSource) {
+    setStudioSource(source);
+    setPage('studio');
+  }
+
+  const focused = page === 'camera' || page === 'tour' || page === 'admin' || page === 'studio';
+  const backPage = { camera: 'scan', admin: 'profile', tour: 'result', studio: 'home' } as const;
+  const focusedTitles = { camera: text.scan, admin: text.adminRole, tour: text.tour, studio: studio.title };
   const name = online?.name ?? account.identifier.split('@')[0];
   const roleName = online?.role === 'admin' ? text.adminRole : text.userRole;
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
@@ -118,18 +130,20 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
     <View style={layout.screen}>
       <View style={styles.header}>
         {focused ? <Pressable accessibilityRole="button" accessibilityLabel={text.return} style={styles.back}
-          onPress={() => setPage(page === 'camera' ? 'scan' : page === 'admin' ? 'profile' : 'result')}>
+          onPress={() => setPage(backPage[page])}>
           <Text accessible={false} style={styles.backGlyph}>‹</Text>
         </Pressable> : <Brand />}
-        {focused && <Text style={styles.headerTitle}>{page === 'camera' ? text.scan : page === 'admin' ? text.adminRole : text.tour}</Text>}
+        {focused && <Text style={styles.headerTitle}>{focusedTitles[page]}</Text>}
       </View>
       {page === 'home' && <ScrollView contentContainerStyle={[layout.scroll, styles.home]}>
         <View style={styles.intro}>
           <Text accessibilityRole="header" style={styles.heroTitle}>{text.hero}</Text>
           <Text style={layout.body}>{text.heroNote}</Text>
         </View>
+        <ActionRow label={studio.photo} detail={studio.photoEntry} onPress={() => openStudio('photo')} />
+        <ActionRow label={studio.plan} detail={studio.planEntry} onPress={() => openStudio('plan')} />
         <RoomCompare text={text} />
-        <Button label={text.scanRoom} arrow onPress={() => beginMeasure()} />
+        <Button label={text.scanRoom} secondary onPress={() => beginMeasure()} />
         {lastRoom && <ActionRow label={text.recent} detail={roomDetail}
           image={<Image accessible={false} source={roomImages[lastRoom.finish]} style={styles.thumb} />}
           onPress={() => openRoom(lastRoom, false, lastRoom.id)} />}
@@ -137,6 +151,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
           image={<Image accessible={false} source={roomImages.light} style={styles.thumb} />} />
         <LiveCameraPanel text={text} finish={liveFinish} onFinish={setLiveFinish} />
       </ScrollView>}
+      {page === 'studio' && <StudioScreen source={studioSource} language={language} online={online} />}
       {page === 'search' && <SearchScreen lastRoom={lastRoom} language={language} text={text}
         onSaved={(stored) => openRoom(stored, false, stored.id)} onSample={openSample} />}
       {page === 'scan' && <MeasureScreen

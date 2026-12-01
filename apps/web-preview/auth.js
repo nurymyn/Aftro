@@ -15,14 +15,14 @@
     "send": "Send code",
     "signout": "Sign out",
     "phoneNote": "Enter the number with its country code, for example +7.",
-    "newPasswordNote": "Use at least 15 characters.",
+    "newPasswordNote": "Use at least 8 characters.",
     "profile": "Your account",
     "profileNote": "Saved finishes are available when you sign in again.",
     "sent": "SMS code sent.",
     "savedAccount": "{finish} saved to your account.",
     "accountSaveFailed": "Couldn't save the finish to your account. Try again.",
     "invalid_identifier": "Enter a valid email or a phone number with its country code.",
-    "short_password": "Use at least 15 characters.",
+    "short_password": "Use at least 8 characters.",
     "missing_code": "Enter the SMS code to register.",
     "invalid_code": "The code is incorrect or expired. Request another code.",
     "account_exists": "An account already uses these details. Try signing in.",
@@ -48,14 +48,14 @@
     "send": "Код жіберу",
     "signout": "Шығу",
     "phoneNote": "Нөмірді ел кодымен енгіз, мысалы +7.",
-    "newPasswordNote": "Кемінде 15 таңба енгіз.",
+    "newPasswordNote": "Кемінде 8 таңба енгіз.",
     "profile": "Аккаунтың",
     "profileNote": "Келесі жолы кіргенде сақтаған нұсқаңды көресің.",
     "sent": "SMS код жіберілді.",
     "savedAccount": "«{finish}» аккаунтыңа сақталды.",
     "accountSaveFailed": "Аккаунтқа сақтау сәтсіз болды. Қайта көр.",
     "invalid_identifier": "Дұрыс email не ел коды бар телефон нөмірін енгіз.",
-    "short_password": "Кемінде 15 таңба енгіз.",
+    "short_password": "Кемінде 8 таңба енгіз.",
     "missing_code": "Тіркелу үшін SMS кодты енгіз.",
     "invalid_code": "Код қате немесе мерзімі өткен. Жаңа код сұрат.",
     "account_exists": "Мұндай аккаунт бар. Кіріп көр.",
@@ -81,14 +81,14 @@
     "send": "Отправить код",
     "signout": "Выйти",
     "phoneNote": "Введи номер с кодом страны, например +7.",
-    "newPasswordNote": "Введи минимум 15 символов.",
+    "newPasswordNote": "Введи минимум 8 символов.",
     "profile": "Твой аккаунт",
     "profileNote": "Сохранённые варианты доступны при следующем входе.",
     "sent": "Код отправлен по SMS.",
     "savedAccount": "Вариант «{finish}» сохранён в аккаунте.",
     "accountSaveFailed": "Не удалось сохранить вариант в аккаунте. Попробуй ещё раз.",
     "invalid_identifier": "Введи корректный email или номер с кодом страны.",
-    "short_password": "Введи минимум 15 символов.",
+    "short_password": "Введи минимум 8 символов.",
     "missing_code": "Введи код из SMS для регистрации.",
     "invalid_code": "Код неверен или истёк. Запроси новый.",
     "account_exists": "Аккаунт с этими данными уже существует. Попробуй войти.",
@@ -177,7 +177,7 @@
     identifier.type = method.value === "phone" ? "tel" : "email";
     identifier.placeholder = method.value === "phone" ? "+7 700 000 00 00" : "name@example.com";
     code.required = phoneSignup();
-    password.minLength = mode === "signup" ? 15 : 1;
+    password.minLength = mode === "signup" ? 8 : 1;
     password.autocomplete = mode === "signup" ? "new-password" : "current-password";
     togglePassword.textContent = t(password.type === "password" ? "show" : "hide");
     submit.textContent = t(mode);

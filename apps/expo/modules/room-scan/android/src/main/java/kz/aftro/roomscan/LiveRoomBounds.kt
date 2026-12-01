@@ -14,7 +14,30 @@ internal data class FloorPoint(val x: Float, val z: Float) {
 internal data class WallSpan(val start: FloorPoint, val end: FloorPoint,
                             val bottom: Float, val top: Float)
 
-// Complete only a rectangle supported by four observed, connected walls.
+internal fun containsRoomPoint(corners: List<FloorPoint>, point: FloorPoint, padding: Float): Boolean {
+  val offset = point - corners[0]
+  val along = corners[1] - corners[0]
+  val across = corners[3] - corners[0]
+  val width = along.length()
+  val depth = across.length()
+  return offset.dot(along) / width in -padding..(width + padding)
+    && offset.dot(across) / depth in -padding..(depth + padding)
+}
+
+private fun supportsEdge(wall: WallSpan, start: FloorPoint, end: FloorPoint): Boolean {
+  val edge = end - start
+  val length = edge.length()
+  val axis = edge * (1f / length)
+  val a = (wall.start - start).dot(axis)
+  val b = (wall.end - start).dot(axis)
+  val low = minOf(a, b)
+  val high = maxOf(a, b)
+  val overlap = minOf(length, high) - maxOf(0f, low)
+  val missingAtEnd = minOf(1.35f, maxOf(0.6f, length * 0.30f))
+  return overlap >= 0.55f * length && low <= missingAtEnd && high >= length - missingAtEnd
+}
+
+// Extrapolate unobserved corners only when four walls support the same rectangle.
 internal fun liveRoomBounds(walls: List<WallSpan>, inside: FloorPoint): List<FloorPoint>? {
   for (reference in walls) {
     val direction = reference.end - reference.start
@@ -36,11 +59,8 @@ internal fun liveRoomBounds(walls: List<WallSpan>, inside: FloorPoint): List<Flo
     val (back, front) = sides[1] ?: continue
     val corners = listOf(x * left.first + z * back.first, x * right.first + z * back.first,
       x * right.first + z * front.first, x * left.first + z * front.first)
-    fun reaches(wall: WallSpan, a: FloorPoint, b: FloorPoint): Boolean =
-      ((wall.start - a).length() <= 0.6f && (wall.end - b).length() <= 0.6f)
-        || ((wall.end - a).length() <= 0.6f && (wall.start - b).length() <= 0.6f)
-    if (!reaches(back.second, corners[0], corners[1]) || !reaches(right.second, corners[1], corners[2])
-      || !reaches(front.second, corners[2], corners[3]) || !reaches(left.second, corners[3], corners[0])) continue
+    if (!supportsEdge(back.second, corners[0], corners[1]) || !supportsEdge(right.second, corners[1], corners[2])
+      || !supportsEdge(front.second, corners[2], corners[3]) || !supportsEdge(left.second, corners[3], corners[0])) continue
     val hasInteriorWall = walls.any { wall ->
       val middle = (wall.start + wall.end) * 0.5f
       (wall.end - wall.start).length() > 1.1f

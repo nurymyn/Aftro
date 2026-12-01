@@ -51,6 +51,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Check Live Camera room bounds
+        run: |
+          kotlinc modules/room-scan/android/src/main/java/kz/aftro/roomscan/LiveRoomBounds.kt \
+            scripts/check-live-bounds.kt -include-runtime -d "$RUNNER_TEMP/check-live-bounds.jar"
+          java -jar "$RUNNER_TEMP/check-live-bounds.jar"
       - uses: android-actions/setup-android@v4
         with:
           packages: ''
