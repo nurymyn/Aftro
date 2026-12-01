@@ -1,4 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
@@ -12,7 +13,7 @@ import { studioCopy } from './studioCopy';
 import { Button, Status, Switcher, colors, layout } from './ui';
 
 type Reference = { uri: string; name: string; preview: boolean };
-type Operation = 'pick' | 'render' | 'share';
+type Operation = 'pick' | 'render' | 'share' | 'preview';
 const maxPlanBytes = 10 * 1024 * 1024;
 const planTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 
@@ -105,6 +106,17 @@ export function StudioScreen({ source, language, online }: {
     }
   }
 
+  async function openPlan() {
+    if (!input || input.preview || !begin('preview')) return;
+    try {
+      await new File(input.uri).preview({ mimeType: 'application/pdf' });
+    } catch {
+      setIssue('file');
+    } finally {
+      end();
+    }
+  }
+
   async function share() {
     if (!result || !begin('share')) return;
     try {
@@ -136,7 +148,10 @@ export function StudioScreen({ source, language, online }: {
         {showingResult || input.preview ? <Image
           accessibilityLabel={showingResult ? text.after : text.before}
           resizeMode="contain" source={{ uri: showingResult ? result : input.uri }} style={styles.image} />
-          : <Text style={styles.fileName} numberOfLines={2}>{input.name}</Text>}
+          : <View style={styles.actions}>
+            <Text style={styles.fileName} numberOfLines={2}>{input.name}</Text>
+            <Button label={text.openPlan} secondary disabled={Boolean(busy)} onPress={() => void openPlan()} />
+          </View>}
         {showingResult && <Text style={layout.body}>{text.concept}</Text>}
       </View>}
       <View style={styles.actions}>

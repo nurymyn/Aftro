@@ -140,9 +140,9 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
           <Text accessibilityRole="header" style={styles.heroTitle}>{text.hero}</Text>
           <Text style={layout.body}>{text.heroNote}</Text>
         </View>
-        <RoomCompare text={text} />
         <ActionRow label={studio.photo} detail={studio.photoEntry} onPress={() => openStudio('photo')} />
         <ActionRow label={studio.plan} detail={studio.planEntry} onPress={() => openStudio('plan')} />
+        <RoomCompare text={text} />
         <Button label={text.scanRoom} secondary onPress={() => beginMeasure()} />
         {lastRoom && <ActionRow label={text.recent} detail={roomDetail}
           image={<Image accessible={false} source={roomImages[lastRoom.finish]} style={styles.thumb} />}

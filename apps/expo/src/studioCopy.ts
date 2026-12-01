@@ -3,7 +3,7 @@ import type { PlanView, RenderIssue, RenderStyle } from './studioClient';
 
 type StudioCopy = {
   title: string; photo: string; plan: string; photoHint: string; planHint: string;
-  takePhoto: string; gallery: string; chooseFile: string; style: string; view: string;
+  takePhoto: string; gallery: string; chooseFile: string; openPlan: string; style: string; view: string;
   before: string; after: string; generate: string; generating: string; preparing: string;
   share: string; disclosure: string; concept: string; photoEntry: string; planEntry: string;
   styles: Record<RenderStyle, string>; views: Record<PlanView, string>; errors: Record<RenderIssue, string>;
@@ -21,6 +21,7 @@ export const studioCopy: Record<Language, StudioCopy> = {
     takePhoto: 'Фотоға түсіру',
     gallery: 'Галереядан таңдау',
     chooseFile: 'Чертежді таңдау',
+    openPlan: 'PDF ашу',
     style: 'Интерьер стилі',
     view: 'Қай жерді көрсетеміз?',
     before: 'Бастапқысы',
@@ -58,6 +59,7 @@ export const studioCopy: Record<Language, StudioCopy> = {
     takePhoto: 'Сфотографировать',
     gallery: 'Выбрать из галереи',
     chooseFile: 'Выбрать чертёж',
+    openPlan: 'Открыть PDF',
     style: 'Стиль интерьера',
     view: 'Что показать?',
     before: 'Исходник',
@@ -95,6 +97,7 @@ export const studioCopy: Record<Language, StudioCopy> = {
     takePhoto: 'Take a photo',
     gallery: 'Choose from gallery',
     chooseFile: 'Choose floor plan',
+    openPlan: 'Open PDF',
     style: 'Interior style',
     view: 'What should we show?',
     before: 'Original',
