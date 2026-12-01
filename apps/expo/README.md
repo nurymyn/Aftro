@@ -24,6 +24,23 @@ npm.cmd start
 
 Подключи телефон и компьютер к одной сети Wi-Fi. Открой QR-код через камеру iPhone или сканер в Expo Go на Android. После регистрации откроется главная. Профиль показывает имя, роль и ID; в разделе поиска можно открыть сохранённую комнату и варианты отделки.
 
+### Визуализация интерьера
+
+На главной открой **Фото комнаты** или **План дома**. Сними комнату или выбери
+фото из галереи. Для плана выбери PDF, JPG, PNG или WebP до 10 МиБ. У PDF
+используется первая страница. Выбери стиль. Для плана можно также выбрать
+весь дом, гостиную, кухню или спальню. После генерации изображением можно
+поделиться.
+
+Для онлайн-сессии и генерации запусти API с PostgreSQL. В том же окне
+PowerShell перед запуском API задай переменную `AFTRO_OPENAI_API_KEY` с ключом
+OpenAI API. Храни её на сервере и не добавляй в мобильную сборку. По умолчанию
+используется `gpt-image-2.6-sunburst`, модель можно задать через
+`AFTRO_RENDER_MODEL`. Генерация расходует лимит OpenAI API и требует доступа
+к модели. При нажатии «Создать рендер» сервер отправляет изображение в OpenAI.
+Результат можно использовать как эскиз дизайна. Для измерений открой
+«Измерить» и используй доступный способ замера.
+
 ### Сканирование и Live Camera
 
 Для автоматического сканирования и Live Camera нужен development build. Скачай артефакт `aftro-android-development` из успешного запуска [Expo app](https://github.com/nurymyn/Aftro/actions/workflows/expo.yml) или собери свой клиент.
@@ -97,6 +114,22 @@ In pgAdmin or SQL Shell, connect to the `aftro` database and run:
 ```sql
 SELECT id, identifier, kind FROM public.aftro_accounts ORDER BY id DESC;
 ```
+
+### Interior rendering
+
+From Home, open **Room photo** or **Floor plan**. Use the camera or gallery
+for a room photo. For a plan, pick a PDF, JPEG, PNG or WebP up to 10 MiB. The
+first page of a PDF is used. Pick a style, and for plans choose the whole
+home or a room. Use the share button to keep the finished image.
+
+Start the API with PostgreSQL and set `AFTRO_OPENAI_API_KEY` in the server
+environment before launching it. Keep the key on the server. The default
+model is `gpt-image-2.6-sunburst`, which you can override with
+`AFTRO_RENDER_MODEL`. Requests require an online session, access to the
+model, and OpenAI API usage allowance. Choosing **Create render** sends the
+reference image to OpenAI. The result is a design concept. Use **Measure**
+to obtain dimensions. Run `python scripts/check-render.py` from the
+repository root to test both flows with a mocked image provider.
 
 ### Measure and save
 

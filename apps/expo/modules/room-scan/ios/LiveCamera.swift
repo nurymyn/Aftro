@@ -326,10 +326,17 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     var depth: Float
   }
 
+  private struct Coverage {
+    let bounds: LiveRoomBounds
+    let floorY: Float
+    let ceilingY: Float?
+  }
+
   private let fullFloor = SCNNode()
   private let fullCeiling = SCNNode()
   private var lastBoundsCheck: TimeInterval = -.infinity
   private var roomCoverage: Set<LiveSurface> = []
+  private var lastRoom: Coverage?
   private var coverageNeedsPaint = false
   private static let planks = makePlanks()
   private let lock = NSLock()
@@ -338,6 +345,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
   private var finish: LiveFinish?
   private var comparing = false
   private var cameraY: Float?
+  private var highestCameraY: Float?
   private var failed = false
 
   func setFinish(_ finish: LiveFinish?) {
@@ -369,13 +377,15 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     lock.lock()
     defer { lock.unlock() }
     let kinds = entries.values.map(\.kind)
-    return (kinds.filter { $0 == .wall }.count, kinds.filter { $0 == .floor }.count, roomCoverage.contains(.floor))
+    return (kinds.filter { $0 == .wall }.count, max(roomCoverage.contains(.floor) ? 1 : 0, kinds.filter { $0 == .floor }.count), roomCoverage.contains(.floor))
   }
 
   func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
-    guard let y = renderer.pointOfView?.simdWorldPosition.y else { return }
+    guard let position = renderer.pointOfView?.simdWorldPosition else { return }
     lock.lock()
-    cameraY = y
+    cameraY = position.y
+    let referenceY = max(highestCameraY ?? position.y, position.y)
+    highestCameraY = referenceY
     let repaint = coverageNeedsPaint
     coverageNeedsPaint = false
     let coverage = roomCoverage
@@ -391,36 +401,48 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
       let frame = view.session.currentFrame else { return }
     lastBoundsCheck = time
     if case .normal = frame.camera.trackingState {
-      updateCoverage(frame.anchors.compactMap { $0 as? ARPlaneAnchor }, y: y, root: view.scene.rootNode)
+      updateCoverage(frame.anchors.compactMap { $0 as? ARPlaneAnchor }, position: position,
+                     referenceY: referenceY, root: view.scene.rootNode)
     } else {
-      updateCoverage([], y: y, root: view.scene.rootNode)
+      applyCoverage(nil, root: view.scene.rootNode)
     }
   }
 
-  private func updateCoverage(_ planes: [ARPlaneAnchor], y: Float, root: SCNNode) {
+  private func updateCoverage(_ planes: [ARPlaneAnchor], position: SIMD3<Float>, referenceY: Float, root: SCNNode) {
+    let inside = SIMD2<Float>(position.x, position.z)
+    if let previous = lastRoom, !previous.bounds.contains(inside, padding: 0.5) { lastRoom = nil }
     func largest(_ kind: LiveSurface) -> ARPlaneAnchor? {
-      planes.filter { LivePlanePainter.kind(of: $0, cameraY: y) == kind }.max {
+      planes.filter { LivePlanePainter.kind(of: $0, cameraY: position.y, referenceY: referenceY) == kind }.max {
         $0.planeExtent.width * $0.planeExtent.height < $1.planeExtent.width * $1.planeExtent.height
       }
     }
     func center(_ plane: ARPlaneAnchor) -> SIMD4<Float> {
       plane.transform * SIMD4<Float>(plane.center.x, plane.center.y, plane.center.z, 1)
     }
-    var coverage: Set<LiveSurface> = []
     if let floor = largest(.floor) {
       let floorCenter = center(floor)
-      let walls = planes.filter { LivePlanePainter.kind(of: $0, cameraY: y) == .wall }
+      let walls = planes.filter { LivePlanePainter.kind(of: $0, cameraY: position.y, referenceY: referenceY) == .wall }
         .compactMap { LiveRoomBounds.Wall($0, floor: floorCenter.y) }
-      if let bounds = LiveRoomBounds(walls: walls, inside: SIMD2<Float>(floorCenter.x, floorCenter.z)) {
-        drawCoverage(fullFloor, bounds: bounds, y: floorCenter.y, kind: .floor, root: root)
-        coverage.insert(.floor)
-        if let ceiling = largest(.ceiling) {
-          let ceilingY = center(ceiling).y
-          if (1.8...6).contains(ceilingY - floorCenter.y) {
-            drawCoverage(fullCeiling, bounds: bounds, y: ceilingY, kind: .ceiling, root: root)
-            coverage.insert(.ceiling)
-          }
-        }
+      let fallback = SIMD2<Float>(floorCenter.x, floorCenter.z)
+      if let bounds = LiveRoomBounds(walls: walls, inside: inside) ?? LiveRoomBounds(walls: walls, inside: fallback),
+        bounds.contains(inside, padding: 0.5) {
+        let detectedCeiling = largest(.ceiling).map { center($0).y }
+        let ceilingY = detectedCeiling.flatMap { (1.8...6).contains($0 - floorCenter.y) ? $0 : nil }
+        let previousCeiling = lastRoom.flatMap { abs($0.floorY - floorCenter.y) < 0.15 ? $0.ceilingY : nil }
+        lastRoom = Coverage(bounds: bounds, floorY: floorCenter.y, ceilingY: ceilingY ?? previousCeiling)
+      }
+    }
+    applyCoverage(lastRoom, root: root)
+  }
+
+  private func applyCoverage(_ room: Coverage?, root: SCNNode) {
+    var coverage: Set<LiveSurface> = []
+    if let room {
+      drawCoverage(fullFloor, bounds: room.bounds, y: room.floorY, kind: .floor, root: root)
+      coverage.insert(.floor)
+      if let y = room.ceilingY {
+        drawCoverage(fullCeiling, bounds: room.bounds, y: y, kind: .ceiling, root: root)
+        coverage.insert(.ceiling)
       }
     }
     if !coverage.contains(.floor) { fullFloor.isHidden = true }
@@ -463,7 +485,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     let entry = Entry(
       node: child,
       geometry: geometry,
-      kind: LivePlanePainter.kind(of: plane, cameraY: cameraY),
+      kind: LivePlanePainter.kind(of: plane, cameraY: cameraY, referenceY: highestCameraY),
       width: plane.planeExtent.width,
       depth: plane.planeExtent.height
     )
@@ -479,7 +501,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
       lock.unlock()
       return
     }
-    entry.kind = LivePlanePainter.kind(of: plane, cameraY: cameraY)
+    entry.kind = LivePlanePainter.kind(of: plane, cameraY: cameraY, referenceY: highestCameraY)
     entry.width = plane.planeExtent.width
     entry.depth = plane.planeExtent.height
     entries[plane.identifier] = entry
@@ -545,7 +567,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     node.isHidden = false
   }
 
-  private static func kind(of plane: ARPlaneAnchor, cameraY: Float?) -> LiveSurface? {
+  private static func kind(of plane: ARPlaneAnchor, cameraY: Float?, referenceY: Float?) -> LiveSurface? {
     if ARPlaneAnchor.isClassificationSupported {
       switch plane.classification {
       case .wall: return .wall
@@ -559,7 +581,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     if plane.alignment == .vertical { return area >= 0.2 ? .wall : nil }
     guard let cameraY else { return nil }
     let y = plane.transform.columns.3.y
-    if y < cameraY - 0.8 && area >= 0.3 { return .floor }
+    if y < (referenceY ?? cameraY) - 0.8 && area >= 0.3 { return .floor }
     if y > cameraY + 0.4 { return .ceiling }
     return nil
   }
