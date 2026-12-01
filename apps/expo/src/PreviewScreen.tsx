@@ -135,7 +135,7 @@ export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailabl
 }
 
 const styles = StyleSheet.create({
-  frame: { height: 245, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.dark },
+  frame: { height: 285, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.dark },
   full: { flex: 1, height: 'auto', borderRadius: 0 },
   browser: { backgroundColor: colors.dark },
   steps: { gap: 8, flexDirection: 'row', justifyContent: 'center', padding: 9, backgroundColor: colors.paper },
