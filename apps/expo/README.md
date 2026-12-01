@@ -66,11 +66,11 @@ Build and install Aftro's development client to enable **Measure → Scan room
 automatically**. The regular Expo Go workflow still supports guided corner
 measurement and manual dimensions.
 
-On an ARCore-compatible Android device, the scanner estimates a rectangular
-layout from four detected wall planes. Enter the ceiling height in Measure
-as a fallback. LiDAR-equipped iPhones use RoomPlan to detect walls and door
-openings. The walkthrough uses the resulting dimensions and door positions
-in its rectangular preview.
+On an ARCore-compatible Android device, move the camera around every wall and
+corner to close the room outline. Enter the ceiling height in Measure as a
+fallback. On LiDAR-equipped iPhones, RoomPlan also supplies detected door and
+window locations. The walkthrough uses the scanned outline for the walls,
+floor, and ceiling, including rooms with a recess or an L-shaped floor plan.
 
 From `apps/expo` on Windows, build the Android APK with EAS:
 
@@ -102,7 +102,9 @@ ceiling are repainted in the chosen finish in real time, while the real light
 and shadows stay visible. Switch finishes at the bottom of the screen, hold
 **Hold: before** to compare with the unfinished room, and take photos.
 **Done** returns to the app, keeps the last finish and lists the photos so
-you can share them.
+you can share them. To extend the finish across a rectangular room, scan the
+floor and pan around all four walls until Aftro can match the corners. If the
+ceiling is also detected, its finish extends to the same room boundary.
 
 Android uses ARCore plane detection and draws the floor as wooden planks.
 iPhone uses ARKit with SceneKit. On iPhones that support plane
@@ -126,5 +128,6 @@ iPhone app compiles.
    Databases or Tables node if the first import just created it.
 
 Importing the same file again keeps one row. A newer export of that room
-updates the row and PostgreSQL calculates the material quantities. The
-room importer connects directly to PostgreSQL.
+updates the row and PostgreSQL calculates the material quantities from the
+exported width, length, and height. The app uses the traced outline for
+nonrectangular rooms. The room importer connects directly to PostgreSQL.

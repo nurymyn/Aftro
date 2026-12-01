@@ -277,6 +277,7 @@ class LiveCameraActivity : Activity() {
     status.text = when {
       !live.tracking -> label("hint", "Move the phone slowly so the camera can see the walls and floor.")
       live.walls == 0 && live.floors == 0 -> label("searching", "Point the camera at a wall or the floor.")
+      !live.fullFloor -> label("hint", "Scan the floor, then pan around the walls to extend the finish to the edges.")
       else -> label("walls", "Walls") + " · " + live.walls + "    " + label("floor", "Floor") + " · " +
         (if (live.floors > 0) "✓" else "—")
     }

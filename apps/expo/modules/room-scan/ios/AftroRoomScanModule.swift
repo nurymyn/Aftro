@@ -127,6 +127,8 @@ private final class RoomScannerController: UIViewController, RoomCaptureViewDele
       "engine": "roomplan",
       "walls": room.walls.map(surface),
       "doors": room.doors.map(surface),
+      "windows": room.windows.map(surface),
+      "openings": room.openings.map(surface),
     ]
     capture.delegate = nil
     dismiss(animated: true) { result?.resolve(payload) }

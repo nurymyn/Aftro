@@ -3,12 +3,12 @@ import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import preview from '../.generated/preview.json';
 import type { AppCopy } from './copy';
-import type { Dimensions, Door, Finish, Room, sofas } from './room';
+import type { Dimensions, Door, Finish, Room, RoomLayout, sofas } from './room';
 import { Button, colors } from './ui';
 
 type Appearance = { finish: Finish; sofa: typeof sofas.compact | null };
 
-function roomPage(room: Dimensions & { doors?: Door[] }, initial: Appearance) {
+function roomPage(room: Dimensions & { doors?: Door[]; layout?: RoomLayout }, initial: Appearance) {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
@@ -20,7 +20,7 @@ const canvas = document.getElementById('room');
 let scene;
 let sofaBounds = null;
 try { scene = createAftroScene(canvas, room); } catch { scene = null; }
-const position = { x: 0, y: Math.min(1.52, room.height * 0.73), z: room.length * 0.37, pitch: -0.12, yaw: 0 };
+const position = { ...aftroSpawn(room), y: Math.min(1.52, room.height * 0.73), pitch: -0.12, yaw: 0 };
 function draw() {
   if (!scene) return;
   const density = Math.min(1.65, devicePixelRatio || 1);
@@ -63,9 +63,8 @@ function hitsSofa(clientX, clientY) {
   return true;
 }
 function step(direction) {
-  const x = room.width / 2 - 0.15, z = room.length / 2 - 0.15;
-  position.x = Math.max(-x, Math.min(x, position.x + Math.sin(position.yaw) * direction * 0.34));
-  position.z = Math.max(-z, Math.min(z, position.z - Math.cos(position.yaw) * direction * 0.34));
+  const next = aftroWalk(room, position, Math.sin(position.yaw) * direction * 0.34, -Math.cos(position.yaw) * direction * 0.34);
+  Object.assign(position, next);
   draw();
 }
 let tracking = null;
@@ -106,8 +105,9 @@ export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailabl
   const initial = useRef({ finish, sofa });
   const { width, length, height } = dimensions;
   const doors = dimensions.scan?.doors;
-  const source = useMemo(() => ({ html: roomPage({ width, length, height, doors }, initial.current) }),
-    [width, length, height, doors]);
+  const layout = dimensions.scan?.layout;
+  const source = useMemo(() => ({ html: roomPage({ width, length, height, doors, layout }, initial.current) }),
+    [width, length, height, doors, layout]);
 
   function setAppearance() {
     browser.current?.injectJavaScript(`window.AftroRoom?.setAppearance(${JSON.stringify({ finish, sofa })}); true;`);

@@ -2,7 +2,10 @@ export type Finish = 'before' | 'warm' | 'light';
 export type Sofa = 'compact' | 'wide';
 export type Dimensions = { width: number; length: number; height: number };
 export type Door = { wall: 'left' | 'right' | 'back' | 'front'; start: number; width: number; height: number };
-export type RoomScan = { engine: 'arcore' | 'roomplan'; doors: Door[]; heightFromScan: boolean };
+export type RoomOpening = { edge: number; start: number; end: number; bottom: number; top: number;
+  kind: 'door' | 'window' | 'opening' };
+export type RoomLayout = { outline: Point[]; openings: RoomOpening[] };
+export type RoomScan = { engine: 'arcore' | 'roomplan'; doors: Door[]; heightFromScan: boolean; layout?: RoomLayout };
 export type Room = Dimensions & { source: 'camera' | 'manual'; finish: Finish; sofa?: Sofa; scan?: RoomScan };
 export type Vector = { x: number; y: number; z: number };
 export type Point = { x: number; z: number };
@@ -15,8 +18,51 @@ export const sofas = {
   wide: { width: 2.25, depth: 0.86 },
 };
 
-export function fitsSofa(room: Dimensions, sofa: Sofa) {
-  return room.width >= 2.1 && room.length >= 2.2 && room.width >= sofas[sofa].width + 0.2;
+export function fitsSofa(room: Dimensions & Pick<Room, 'scan'>, sofa: Sofa) {
+  const { width, depth } = sofas[sofa];
+  if (room.width < 2.1 || room.length < 2.2 || room.width < width + 0.2) return false;
+  const outline = room.scan?.layout?.outline;
+  if (!outline) return true;
+  const back = -room.length / 2 + 0.18;
+  const left = -width / 2 - 0.08;
+  const right = width / 2 + 0.08;
+  const front = back + depth + 0.08;
+  // The sofa uses this rectangle in the renderer. Any boundary in it makes this position unsuitable.
+  if (outline.some(({ x, z }) => x >= left && x <= right && z >= back && z <= front)) return false;
+  const corners = [{ x: left, z: back }, { x: right, z: back }, { x: right, z: front }, { x: left, z: front }];
+  return corners.every((point) => insideOutline(point, outline)) && outline.every((point, index) =>
+    corners.every((corner, side) => !segmentsCross(point, outline[(index + 1) % outline.length],
+      corner, corners[(side + 1) % corners.length])));
+}
+
+export function cross(a: Point, b: Point, c: Point) {
+  return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+export function segmentsCross(a: Point, b: Point, c: Point, d: Point) {
+  const orientation = (p: Point, q: Point, r: Point) => Math.sign(cross(p, q, r));
+  const overlaps = (p: number, q: number, r: number, s: number) =>
+    Math.max(Math.min(p, q), Math.min(r, s)) <= Math.min(Math.max(p, q), Math.max(r, s));
+  return overlaps(a.x, b.x, c.x, d.x) && overlaps(a.z, b.z, c.z, d.z)
+    && orientation(a, b, c) * orientation(a, b, d) <= 0
+    && orientation(c, d, a) * orientation(c, d, b) <= 0;
+}
+
+export function insideOutline(point: Point, outline: Point[]) {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const a = outline[i], b = outline[j];
+    if ((a.z > point.z) !== (b.z > point.z)
+      && point.x < a.x + (b.x - a.x) * (point.z - a.z) / (b.z - a.z)) inside = !inside;
+  }
+  return inside;
+}
+
+export function outlineArea(outline: Point[]) {
+  return outline.reduce((area, a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    return area + a.x * b.z - b.x * a.z;
+  }, 0) / 2;
 }
 
 function dot(a: Vector, b: Vector) {
@@ -73,7 +119,12 @@ export function parseMeasurement(value: string, min: number, max: number): numbe
   return meters >= min && meters <= max ? meter(meters) : null;
 }
 
-export function roomQuantities({ width, length, height }: Dimensions) {
-  const floor = width * length;
-  return { floor, wall: 2 * (width + length) * height, order: floor * 1.1 };
+export function roomQuantities({ width, length, height, scan }: Dimensions & Pick<Room, 'scan'>) {
+  const outline = scan?.layout?.outline;
+  const floor = outline ? Math.abs(outlineArea(outline)) : width * length;
+  const perimeter = outline ? outline.reduce((total, a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    return total + Math.hypot(b.x - a.x, b.z - a.z);
+  }, 0) : 2 * (width + length);
+  return { floor, wall: perimeter * height, order: floor * 1.1 };
 }

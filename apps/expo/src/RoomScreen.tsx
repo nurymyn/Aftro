@@ -71,7 +71,8 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
         </Text>
         {room.scan && !room.scan.heightFromScan && <Text style={layout.body}>{text.autoScanHeightUsed}</Text>}
         {room.scan?.engine === 'roomplan' && <Text style={layout.body}>
-          {text.autoScanDoors} {format.format(room.scan.doors.length)}
+          {text.autoScanDoors} {format.format(room.scan.layout?.openings.filter(({ kind }) => kind === 'door').length
+            ?? room.scan.doors.length)}
         </Text>}
         {([{ label: text.floor, value: measures.floor }, { label: text.walls, value: measures.wall },
           { label: text.materials, value: measures.order }]).map(({ label, value }) => (

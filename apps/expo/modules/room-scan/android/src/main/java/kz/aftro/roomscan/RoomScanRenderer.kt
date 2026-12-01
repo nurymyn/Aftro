@@ -14,7 +14,6 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.hypot
 
 internal class RoomScanRenderer(
   private val rotation: () -> Int,
@@ -138,7 +137,7 @@ internal class RoomScanRenderer(
     val camera = origin ?: return null
     val planes = planes(active)
     val walls = planes.mapNotNull(::wall).take(32)
-    if (walls.size < 4) return null
+    if (walls.size < 3) return null
     val floor = planes.filter { it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.centerPose.ty() < camera[1] - 0.45f }
       .maxByOrNull { it.extentX * it.extentZ }?.centerPose?.ty()
     val ceiling = planes.filter { it.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING && it.centerPose.ty() > camera[1] + 0.25f }
@@ -153,31 +152,11 @@ internal class RoomScanRenderer(
   }
 
   private fun wall(plane: Plane): JSONObject? {
-    if (plane.type != Plane.Type.VERTICAL) return null
-    val pose = plane.centerPose
-    val normal = pose.getTransformedAxis(1, 1f)
-    val length = hypot(normal[0], normal[2])
-    if (length < 0.8f) return null
-    val dx = normal[2] / length
-    val dz = -normal[0] / length
-    val polygon = plane.polygon.apply { rewind() }
-    var lo = Float.POSITIVE_INFINITY
-    var hi = Float.NEGATIVE_INFINITY
-    var bottom = Float.POSITIVE_INFINITY
-    var top = Float.NEGATIVE_INFINITY
-    while (polygon.remaining() >= 2) {
-      val point = pose.rotateVector(floatArrayOf(polygon.get(), 0f, polygon.get()))
-      val span = dx * point[0] + dz * point[2]
-      lo = minOf(lo, span)
-      hi = maxOf(hi, span)
-      bottom = minOf(bottom, pose.ty() + point[1])
-      top = maxOf(top, pose.ty() + point[1])
-    }
-    if (hi - lo < 0.8f || top - bottom < 0.7f) return null
+    val wall = trackedWall(plane) ?: return null
     return JSONObject()
-      .put("x1", (pose.tx() + dx * lo).toDouble()).put("z1", (pose.tz() + dz * lo).toDouble())
-      .put("x2", (pose.tx() + dx * hi).toDouble()).put("z2", (pose.tz() + dz * hi).toDouble())
-      .put("bottom", bottom.toDouble()).put("top", top.toDouble())
+      .put("x1", wall.start.x.toDouble()).put("z1", wall.start.z.toDouble())
+      .put("x2", wall.end.x.toDouble()).put("z2", wall.end.z.toDouble())
+      .put("bottom", wall.bottom.toDouble()).put("top", wall.top.toDouble())
   }
 
   private fun reportFailure() {

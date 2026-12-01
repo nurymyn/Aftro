@@ -1,6 +1,7 @@
 import ARKit
 import ExpoModulesCore
 import SceneKit
+import simd
 import UIKit
 
 /// A finish the user can switch to while walking around the room.
@@ -15,7 +16,7 @@ struct LiveFinish {
   var paints: Bool { wall != nil && floor != nil }
 }
 
-enum LiveSurface {
+enum LiveSurface: Hashable {
   case wall
   case floor
   case ceiling
@@ -209,6 +210,8 @@ final class LiveCameraController: UIViewController {
     }
     if counts.walls == 0 && counts.floors == 0 {
       status.text = label("searching", "Point the camera at a wall or the floor.")
+    } else if !counts.fullFloor {
+      status.text = label("hint", "Scan the floor, then pan around the walls to extend the finish to the edges.")
     } else {
       status.text = "\(label("walls", "Walls")) · \(counts.walls)    \(label("floor", "Floor")) · \(counts.floors > 0 ? "✓" : "—")"
     }
@@ -323,6 +326,11 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     var depth: Float
   }
 
+  private let fullFloor = SCNNode()
+  private let fullCeiling = SCNNode()
+  private var lastBoundsCheck: TimeInterval = -.infinity
+  private var roomCoverage: Set<LiveSurface> = []
+  private var coverageNeedsPaint = false
   private static let planks = makePlanks()
   private let lock = NSLock()
   private let device = MTLCreateSystemDefaultDevice()
@@ -335,6 +343,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
   func setFinish(_ finish: LiveFinish?) {
     lock.lock()
     self.finish = finish
+    coverageNeedsPaint = true
     let current = Array(entries.values)
     lock.unlock()
     current.forEach(apply)
@@ -343,6 +352,7 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
   func setComparing(_ value: Bool) {
     lock.lock()
     comparing = value
+    coverageNeedsPaint = true
     let current = Array(entries.values)
     lock.unlock()
     current.forEach(apply)
@@ -355,18 +365,88 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
     return failed
   }
 
-  func counts() -> (walls: Int, floors: Int) {
+  func counts() -> (walls: Int, floors: Int, fullFloor: Bool) {
     lock.lock()
     defer { lock.unlock() }
     let kinds = entries.values.map(\.kind)
-    return (kinds.filter { $0 == .wall }.count, kinds.filter { $0 == .floor }.count)
+    return (kinds.filter { $0 == .wall }.count, kinds.filter { $0 == .floor }.count, roomCoverage.contains(.floor))
   }
 
   func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
     guard let y = renderer.pointOfView?.simdWorldPosition.y else { return }
     lock.lock()
     cameraY = y
+    let repaint = coverageNeedsPaint
+    coverageNeedsPaint = false
+    let coverage = roomCoverage
     lock.unlock()
+    if repaint {
+      for (kind, node) in [(LiveSurface.floor, fullFloor), (.ceiling, fullCeiling)] where coverage.contains(kind) {
+        if let plane = node.geometry as? SCNPlane {
+          paint(node, geometry: plane, kind: kind, width: Float(plane.width), depth: Float(plane.height), isCoverage: true)
+        }
+      }
+    }
+    guard time - lastBoundsCheck >= 0.4, let view = renderer as? ARSCNView,
+      let frame = view.session.currentFrame else { return }
+    lastBoundsCheck = time
+    if case .normal = frame.camera.trackingState {
+      updateCoverage(frame.anchors.compactMap { $0 as? ARPlaneAnchor }, y: y, root: view.scene.rootNode)
+    } else {
+      updateCoverage([], y: y, root: view.scene.rootNode)
+    }
+  }
+
+  private func updateCoverage(_ planes: [ARPlaneAnchor], y: Float, root: SCNNode) {
+    func largest(_ kind: LiveSurface) -> ARPlaneAnchor? {
+      planes.filter { LivePlanePainter.kind(of: $0, cameraY: y) == kind }.max {
+        $0.planeExtent.width * $0.planeExtent.height < $1.planeExtent.width * $1.planeExtent.height
+      }
+    }
+    func center(_ plane: ARPlaneAnchor) -> SIMD4<Float> {
+      plane.transform * SIMD4<Float>(plane.center.x, plane.center.y, plane.center.z, 1)
+    }
+    var coverage: Set<LiveSurface> = []
+    if let floor = largest(.floor) {
+      let floorCenter = center(floor)
+      let walls = planes.filter { LivePlanePainter.kind(of: $0, cameraY: y) == .wall }
+        .compactMap { LiveRoomBounds.Wall($0, floor: floorCenter.y) }
+      if let bounds = LiveRoomBounds(walls: walls, inside: SIMD2<Float>(floorCenter.x, floorCenter.z)) {
+        drawCoverage(fullFloor, bounds: bounds, y: floorCenter.y, kind: .floor, root: root)
+        coverage.insert(.floor)
+        if let ceiling = largest(.ceiling) {
+          let ceilingY = center(ceiling).y
+          if (1.8...6).contains(ceilingY - floorCenter.y) {
+            drawCoverage(fullCeiling, bounds: bounds, y: ceilingY, kind: .ceiling, root: root)
+            coverage.insert(.ceiling)
+          }
+        }
+      }
+    }
+    if !coverage.contains(.floor) { fullFloor.isHidden = true }
+    if !coverage.contains(.ceiling) { fullCeiling.isHidden = true }
+    lock.lock()
+    let changed = coverage != roomCoverage
+    roomCoverage = coverage
+    let current = changed ? Array(entries.values) : []
+    lock.unlock()
+    current.forEach(apply)
+  }
+
+  private func drawCoverage(_ node: SCNNode, bounds: LiveRoomBounds, y: Float, kind: LiveSurface, root: SCNNode) {
+    let width = simd_length(bounds.along), depth = simd_length(bounds.across)
+    let center = bounds.corner + (bounds.along + bounds.across) / 2
+    let right = SIMD3<Float>(bounds.along.x / width, 0, bounds.along.y / width)
+    let across = SIMD3<Float>(bounds.across.x / depth, 0, bounds.across.y / depth)
+    let normal = simd_cross(right, across)
+    let geometry = node.geometry as? SCNPlane ?? SCNPlane()
+    geometry.width = CGFloat(width)
+    geometry.height = CGFloat(depth)
+    node.geometry = geometry
+    node.simdTransform = simd_float4x4(columns: (SIMD4<Float>(right, 0), SIMD4<Float>(across, 0),
+      SIMD4<Float>(normal, 0), SIMD4<Float>(center.x, y, center.y, 1)))
+    if node.parent == nil { root.addChildNode(node) }
+    paint(node, geometry: geometry, kind: kind, width: width, depth: depth, isCoverage: true)
   }
 
   func renderer(_ renderer: SCNSceneRenderer, nodeFor anchor: ARAnchor) -> SCNNode? {
@@ -421,32 +501,38 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
   }
 
   private func apply(_ entry: Entry) {
+    paint(entry.node, geometry: entry.geometry, kind: entry.kind, width: entry.width, depth: entry.depth, isCoverage: false)
+  }
+
+  private func paint(_ node: SCNNode, geometry: SCNGeometry, kind: LiveSurface?, width: Float, depth: Float,
+                     isCoverage: Bool) {
     lock.lock()
     let finish = self.finish
     let comparing = self.comparing
+    let covered = !isCoverage && kind.map { roomCoverage.contains($0) } == true
     lock.unlock()
     var color: UIColor?
-    switch entry.kind {
+    switch kind {
     case .wall: color = finish?.wall
     case .floor: color = finish?.floor
     case .ceiling: color = finish?.ceiling
     case nil: color = nil
     }
-    guard let color, finish?.paints == true, !comparing else {
-      entry.node.isHidden = true
+    guard let color, finish?.paints == true, !comparing, !covered else {
+      node.isHidden = true
       return
     }
-    let material = entry.geometry.firstMaterial ?? SCNMaterial()
+    let material = geometry.firstMaterial ?? SCNMaterial()
     material.lightingModel = .physicallyBased
     material.isDoubleSided = true
     material.metalness.contents = 0.0
     material.transparency = 0.92
-    if entry.kind == .floor {
+    if kind == .floor {
       material.diffuse.contents = LivePlanePainter.planks
       material.diffuse.wrapS = .repeat
       material.diffuse.wrapT = .repeat
       // Texture coordinates span the plane extent, so scale them to keep 1.2 m boards.
-      material.diffuse.contentsTransform = SCNMatrix4MakeScale(max(entry.width, 0.1) / 1.2, max(entry.depth, 0.1) / 1.2, 1)
+      material.diffuse.contentsTransform = SCNMatrix4MakeScale(max(width, 0.1) / 1.2, max(depth, 0.1) / 1.2, 1)
       material.multiply.contents = color
       material.roughness.contents = 0.6
     } else {
@@ -455,8 +541,8 @@ final class LivePlanePainter: NSObject, ARSCNViewDelegate {
       material.multiply.contents = UIColor.white
       material.roughness.contents = 0.9
     }
-    entry.geometry.firstMaterial = material
-    entry.node.isHidden = false
+    geometry.firstMaterial = material
+    node.isHidden = false
   }
 
   private static func kind(of plane: ARPlaneAnchor, cameraY: Float?) -> LiveSurface? {
