@@ -1,6 +1,52 @@
-# Aftro with Expo Go
+# Aftro Mobile
 
-## Start on Windows
+[Русский](#русский) · [English](#english)
+
+## Русский
+
+### Запуск на Windows
+
+1. Установи Python, PostgreSQL, [Node.js 24 LTS](https://nodejs.org/) и Expo Go на телефон.
+2. Из корня проекта запусти Python API. Когда скрипт попросит пароль, введи пароль роли PostgreSQL и оставь терминал открытым.
+
+```powershell
+python -m pip install -r services/api/requirements.txt
+python scripts/start-local.py --host 0.0.0.0
+```
+
+3. Открой второй PowerShell из корня проекта и запусти мобильное приложение.
+
+```powershell
+cd apps/expo
+npm.cmd install
+npm.cmd start
+```
+
+Подключи телефон и компьютер к одной сети Wi-Fi. Открой QR-код через камеру iPhone или сканер в Expo Go на Android. После регистрации откроется главная. Профиль показывает имя, роль и ID; в разделе поиска можно открыть сохранённую комнату и варианты отделки.
+
+### Сканирование и Live Camera
+
+Для автоматического сканирования и Live Camera нужен development build. Скачай артефакт `aftro-android-development` из успешного запуска [Expo app](https://github.com/nurymyn/Aftro/actions/workflows/expo.yml) или собери свой клиент.
+
+```powershell
+cd apps/expo
+npx.cmd eas-cli@latest build --profile development --platform android
+npm.cmd run start:dev
+```
+
+Команды сборки выполняются из корня репозитория. Для iOS development build нужна команда Apple Developer с зарегистрированным устройством. Expo Go поддерживает ручной ввод размеров, разметку углов и 3D-просмотр.
+
+### Где лежат данные
+
+Пользователей и роли показывает `public.aftro_accounts`. При сохранении комнаты в онлайн-сессии размеры и отделка отправляются в `public.aftro_rooms`. Полный контур остаётся в файле комнаты на телефоне. Экспорт в профиль сохраняет этот контур в JSON.
+
+[Как показать роли и Python-расчёт](../../docs/practical-work.md)
+
+---
+
+## English
+
+### Start on Windows
 
 Install [Node.js 24 LTS](https://nodejs.org/) and
 [Expo Go for SDK 58](https://expo.dev/go) on the phone. Start the local PostgreSQL service. From the Aftro folder that contains
@@ -52,7 +98,7 @@ In pgAdmin or SQL Shell, connect to the `aftro` database and run:
 SELECT id, identifier, kind FROM public.aftro_accounts ORDER BY id DESC;
 ```
 
-## Measure and save
+### Measure and save
 
 Open **Measure**. Enter the phone camera height and ceiling height. Stay
 at the same spot and mark three consecutive floor corners along adjacent
@@ -60,17 +106,17 @@ walls. The estimate is for a rectangular room. You can also enter dimensions
 manually. Change the finish, open the full 3D view and save the room on the
 phone when it is ready.
 
-## Automatic room scan on a phone
+### Automatic room scan on a phone
 
 Build and install Aftro's development client to enable **Measure → Scan room
 automatically**. The regular Expo Go workflow still supports guided corner
 measurement and manual dimensions.
 
-On an ARCore-compatible Android device, the scanner estimates a rectangular
-layout from four detected wall planes. Enter the ceiling height in Measure
-as a fallback. LiDAR-equipped iPhones use RoomPlan to detect walls and door
-openings. The walkthrough uses the resulting dimensions and door positions
-in its rectangular preview.
+On an ARCore-compatible Android device, move the camera around every wall and
+corner to close the room outline. Enter the ceiling height in Measure as a
+fallback. On LiDAR-equipped iPhones, RoomPlan also supplies detected door and
+window locations. The walkthrough uses the scanned outline for the walls,
+floor, and ceiling, including rooms with a recess or an L-shaped floor plan.
 
 From `apps/expo` on Windows, build the Android APK with EAS:
 
@@ -94,9 +140,31 @@ npx.cmd eas-cli@latest build --profile development --platform ios
 npm.cmd run start:dev
 ```
 
-## Open the saved room in pgAdmin
+### Live camera
 
-1. In **Saved**, tap **Export for pgAdmin**. Transfer the JSON file to Windows.
+The development client also adds **Live camera** on Home and on the room
+plan. Walk around the room with the phone: detected walls, the floor and the
+ceiling are repainted in the chosen finish in real time, while the real light
+and shadows stay visible. Switch finishes at the bottom of the screen, hold
+**Hold: before** to compare with the unfinished room, and take photos.
+**Done** returns to the app, keeps the last finish and lists the photos so
+you can share them. To extend the finish across a rectangular room, scan the
+floor and pan around all four walls until Aftro can match the corners. If the
+ceiling is also detected, its finish extends to the same room boundary.
+
+Android uses ARCore plane detection and draws the floor as wooden planks.
+iPhone uses ARKit with SceneKit. On iPhones that support plane
+classification, doors, windows, tables and seats are left unpainted, and
+people in front of the camera hide the new finish. The live camera needs a
+development build. Expo Go does not show it.
+
+Every pull request that changes the app builds a debug Android APK in
+GitHub Actions (artifact `aftro-android-development`) and checks that the
+iPhone app compiles.
+
+### Open the saved room in pgAdmin
+
+1. In **Profile**, tap **Export for pgAdmin**. Transfer the JSON file to Windows.
 2. Start the local PostgreSQL service. In the Aftro folder, double-click
    `Import-Room.cmd` and select the JSON file. You can also drag the JSON
    file onto `Import-Room.cmd`.
@@ -106,5 +174,6 @@ npm.cmd run start:dev
    Databases or Tables node if the first import just created it.
 
 Importing the same file again keeps one row. A newer export of that room
-updates the row and PostgreSQL calculates the material quantities. The
-room importer connects directly to PostgreSQL.
+updates the row and PostgreSQL calculates the material quantities from the
+exported width, length, and height. The app uses the traced outline for
+nonrectangular rooms. The room importer connects directly to PostgreSQL.

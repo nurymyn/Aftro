@@ -118,7 +118,7 @@ export function CameraScreen({ language, phoneHeight, height, onRoom, onManual }
       <View style={styles.hud}>
         <Text style={styles.step}>{points.length + 1} / 3</Text>
         <Text accessibilityRole="header" style={styles.title}>{text[directions[points.length]]}</Text>
-        <Text style={styles.white}>{text.position}</Text>
+        <Text style={styles.hint}>{text.position}</Text>
       </View>
       <View pointerEvents="none" style={styles.target}><View style={styles.dot} /></View>
       <View style={styles.hud}>
@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
   hud: { margin: 12, padding: 15, gap: 7, borderRadius: 16, backgroundColor: colors.paper },
   step: { color: '#473522', fontWeight: '800', fontSize: 15 },
   title: { color: colors.ink, fontWeight: '700', fontSize: 19 },
-  white: { color: colors.muted, fontSize: 14, lineHeight: 19 },
+  hint: { color: colors.muted, fontSize: 14, lineHeight: 19 },
   target: { position: 'absolute', top: '50%', left: '50%', marginLeft: -23, marginTop: -23, width: 46, height: 46, borderWidth: 2, borderColor: '#ffffff', borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, paddingVertical: 8 },

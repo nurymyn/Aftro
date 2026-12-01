@@ -7,6 +7,8 @@ from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 from uuid import uuid4
 
+import psycopg
+
 BASE = os.getenv("AFTRO_TEST_URL", "http://127.0.0.1:8000") + "/api/v1/auth"
 PASSWORD = "a longer test password"
 
@@ -30,13 +32,15 @@ account = build_opener(HTTPCookieProcessor(CookieJar()))
 other = build_opener(HTTPCookieProcessor(CookieJar()))
 first_email = f"{uuid4().hex}@example.test"
 second_email = f"{uuid4().hex}@example.test"
-credentials = {"identifier": first_email, "password": PASSWORD}
+credentials = {"identifier": first_email, "password": PASSWORD, "name": "Test Administrator"}
 finish_path = "/finishes/demo-apartment"
 
 request(account, "/me", 401)
 request(account, "/register", 422, "POST", {"identifier": "+77000000000", "password": PASSWORD})
 profile, headers = request(account, "/register", 201, "POST", credentials)
-assert profile == {"identifier": first_email, "kind": "email"}
+assert profile["identifier"] == first_email and profile["kind"] == "email"
+assert profile["name"] == "Test Administrator" and profile["role"] == "user"
+assert isinstance(profile["id"], int)
 assert "HttpOnly" in headers["Set-Cookie"] and "SameSite=lax" in headers["Set-Cookie"]
 assert request(account, "/me", 200)[0] == profile
 request(account, "/register", 409, "POST", credentials)
@@ -74,7 +78,7 @@ assert mobile_profile["identifier"] == mobile_email
 assert "Set-Cookie" not in mobile_response and mobile_response["Cache-Control"] == "no-store"
 mobile_headers["Authorization"] = "Bearer " + mobile_profile["access_token"]
 assert request(mobile, "/me", 200, extra_headers=mobile_headers)[0] == {
-    "identifier": mobile_email, "kind": "email",
+    key: mobile_profile[key] for key in ("id", "identifier", "kind", "name", "role")
 }
 room = {"width": 3.2, "length": 4.1, "height": 2.7, "source": "camera", "finish": "light"}
 request(mobile, "/room", 422, "PUT", {**room, "width": 0}, mobile_headers)
@@ -87,3 +91,41 @@ login, _ = request(mobile, "/login", 200, "POST", mobile_credentials, {"X-Aftro-
 mobile_headers["Authorization"] = "Bearer " + login["access_token"]
 assert request(mobile, "/room", 200, extra_headers=mobile_headers)[0] == room
 print("Mobile checks passed: required auth, bearer sessions, room validation, persistence, and account isolation.")
+
+request(other, "/admin/users", 403)
+request(mobile, "/admin/users", 403, extra_headers=mobile_headers)
+request(mobile, f"/admin/users/{profile['id']}/role", 403, "PATCH", {"role": "admin"}, mobile_headers)
+with psycopg.connect(os.getenv("DATABASE_URL", ""), host=os.getenv("PGHOST", "127.0.0.1")) as connection:
+    digest, salt = connection.execute(
+        "SELECT password_hash, password_salt FROM aftro_accounts WHERE id = %s", (profile["id"],),
+    ).fetchone()
+    assert bytes(digest) != PASSWORD.encode() and len(salt) == 16
+    connection.execute("UPDATE aftro_accounts SET role = 'admin' WHERE id = %s", (profile["id"],))
+
+admin, _ = request(account, "/login", 200, "POST", credentials)
+assert admin["role"] == "admin"
+found, _ = request(account, "/admin/users?q=" + mobile_email.replace("@", "%40"), 200)
+assert len(found["users"]) == 1 and found["users"][0]["room"] == room
+request(account, f"/admin/users/{profile['id']}/role", 409, "PATCH", {"role": "user"})
+target_path = f"/admin/users/{mobile_profile['id']}/role"
+assert request(account, target_path, 200, "PATCH", {"role": "admin"})[0]["role"] == "admin"
+assert request(mobile, "/me", 200, extra_headers=mobile_headers)[0]["role"] == "admin"
+request(mobile, "/admin/users", 200, extra_headers=mobile_headers)
+assert request(account, target_path, 200, "PATCH", {"role": "user"})[0]["role"] == "user"
+request(mobile, "/admin/users", 403, extra_headers=mobile_headers)
+request(account, "/logout", 204, "POST")
+request(account, "/admin/users", 401)
+print("Role checks passed: names and roles from PostgreSQL, user isolation, admin search and role changes.")
+
+rectangular = {"width": 4, "length": 3, "height": 2.5}
+estimate, _ = request(other, "/estimate", 200, "POST", rectangular)
+assert estimate["floor"] == 12 and estimate["wall"] == 35 and abs(estimate["order"] - 13.2) < 1e-10
+request(other, "/estimate", 422, "POST", {**rectangular, "width": 0})
+minimum = request(other, "/estimate", 200, "POST", {"width": 0.8, "length": 0.8, "height": 1.8})[0]
+assert abs(minimum["floor"] - 0.64) < 1e-10
+outline = [{"x": x, "z": z} for x, z in [(-3, -2), (3, -2), (3, 0), (0, 0), (0, 2), (-3, 2)]]
+l_shaped = {"width": 6, "length": 4, "height": 2.7, "outline": outline}
+estimate, _ = request(other, "/estimate", 200, "POST", l_shaped)
+assert estimate["floor"] == 18 and estimate["wall"] == 54
+request(other, "/estimate", 422, "POST", {**l_shaped, "outline": [outline[0]] * 3})
+print("Material checks passed: rectangular and scanned floor, invalid values and minimum dimensions.")

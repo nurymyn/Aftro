@@ -37,6 +37,7 @@ class Credentials(BaseModel):
 
 class Registration(Credentials):
     code: str | None = Field(default=None, max_length=10)
+    name: str | None = Field(default=None, max_length=80)
 
 
 class PhoneNumber(BaseModel):
@@ -47,10 +48,13 @@ class FinishChoice(BaseModel):
     finish_slug: str = Field(min_length=1, max_length=128)
 
 
-class MeasuredRoom(BaseModel):
+class RoomDimensions(BaseModel):
     width: float = Field(ge=0.8, le=20, allow_inf_nan=False)
     length: float = Field(ge=0.8, le=20, allow_inf_nan=False)
     height: float = Field(ge=1.8, le=6, allow_inf_nan=False)
+
+
+class MeasuredRoom(RoomDimensions):
     source: Literal["camera", "manual"]
     finish: Literal["before", "warm", "light"] = "warm"
 
@@ -167,7 +171,7 @@ def get_account(request: Request) -> dict:
     with database() as connection:
         account = connection.execute(
             """
-            SELECT a.id, a.identifier, a.kind
+            SELECT a.id, a.identifier, a.kind, a.display_name, a.role
             FROM aftro_accounts AS a JOIN aftro_sessions AS s ON s.account_id = a.id
             WHERE s.token_hash = %s AND s.expires_at > now()
             """,
@@ -178,8 +182,15 @@ def get_account(request: Request) -> dict:
     return account
 
 
-def public_account(account: dict) -> dict[str, str]:
-    return {"identifier": account["identifier"], "kind": account["kind"]}
+def public_account(account: dict) -> dict:
+    identifier = account["identifier"]
+    return {
+        "id": account["id"],
+        "identifier": identifier,
+        "kind": account["kind"],
+        "name": account["display_name"] or identifier.split("@", 1)[0][:80],
+        "role": account["role"],
+    }
 
 
 def verify_phone(step: str, phone: str, code: str | None = None) -> bool:
@@ -227,6 +238,9 @@ def phone_code(payload: PhoneNumber, request: Request) -> dict[str, bool]:
 @router.post("/register", status_code=201, dependencies=[Depends(json_request)])
 def register(payload: Registration, request: Request, response: Response) -> dict:
     identifier, kind = identifier_value(payload.identifier)
+    name = " ".join((payload.name or "").split()) or None
+    if name and not name.isprintable():
+        raise HTTPException(422, "invalid_name")
     if len(payload.password) < 15:
         raise HTTPException(422, "short_password")
     if kind == "phone" and not CODE.fullmatch(payload.code or ""):
@@ -242,12 +256,12 @@ def register(payload: Registration, request: Request, response: Response) -> dic
     with database() as connection:
         account = connection.execute(
             """
-            INSERT INTO aftro_accounts (identifier, kind, password_salt, password_hash)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO aftro_accounts (identifier, kind, password_salt, password_hash, display_name)
+            VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (identifier) DO NOTHING
-            RETURNING id, identifier, kind
+            RETURNING id, identifier, kind, display_name, role
             """,
-            (identifier, kind, salt, digest),
+            (identifier, kind, salt, digest, name),
         ).fetchone()
         if account is None:
             raise HTTPException(409, "account_exists")
@@ -261,7 +275,10 @@ def login(payload: Credentials, request: Request, response: Response) -> dict:
     request_limit(request, "login")
     with database() as connection:
         account = connection.execute(
-            "SELECT id, kind, identifier, password_salt, password_hash FROM aftro_accounts WHERE identifier = %s",
+            """
+            SELECT id, kind, identifier, display_name, role, password_salt, password_hash
+            FROM aftro_accounts WHERE identifier = %s
+            """,
             (identifier,),
         ).fetchone()
     actual = password_hash(payload.password, bytes(account["password_salt"]) if account else bytes(16))

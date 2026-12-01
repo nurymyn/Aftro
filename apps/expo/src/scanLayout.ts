@@ -1,4 +1,5 @@
-import { meter, type Dimensions, type Door, type Point, type RoomScan } from './room.ts';
+import { cross, insideOutline, meter, outlineArea, segmentsCross,
+  type Dimensions, type Point, type RoomOpening, type RoomScan } from './room.ts';
 
 type Surface = { x1: number; z1: number; x2: number; z2: number; bottom: number; top: number };
 type Wall = Surface & { along: Point; span: number };
@@ -13,88 +14,146 @@ function project(point: Point, axis: Point) {
   return point.x * axis.x + point.z * axis.z;
 }
 
-function ends(segment: Surface, axis: Point) {
-  const a = project({ x: segment.x1, z: segment.z1 }, axis);
-  const b = project({ x: segment.x2, z: segment.z2 }, axis);
-  return [Math.min(a, b), Math.max(a, b)] as const;
-}
-
-function enclosingWalls(walls: Wall[], origin: Point, normal: Point, tangent: Point) {
-  const center = project(origin, normal);
-  const position = project(origin, tangent);
-  let near: { edge: number; wall: Wall } | undefined;
-  let far: { edge: number; wall: Wall } | undefined;
-  for (const wall of walls) {
-    if (Math.abs(project(wall.along, tangent)) < 0.96) continue;
-    const [start, end] = ends(wall, tangent);
-    if (position < start - 0.8 || position > end + 0.8) continue;
-    const [lower, upper] = ends(wall, normal);
-    const edge = (lower + upper) / 2;
-    if (edge < center - 0.12 && (!near || edge > near.edge)) near = { edge, wall };
-    if (edge > center + 0.12 && (!far || edge < far.edge)) far = { edge, wall };
-  }
-  return near && far ? { near, far } : null;
-}
-
 function median(values: number[]) {
   const ordered = values.slice().sort((a, b) => a - b);
   const middle = Math.floor(ordered.length / 2);
   return (ordered[middle] + ordered[Math.floor((ordered.length - 1) / 2)]) / 2;
 }
 
+function distance(a: Point, b: Point) {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+type Edge = { start: Point; end: Point };
+
+// Each inferred corner must be near both observed endpoints. Never fill across an unobserved wall.
+function nearCorner(a: Edge, b: Edge): Point | null {
+  const dx = a.end.x - a.start.x, dz = a.end.z - a.start.z;
+  const ex = b.end.x - b.start.x, ez = b.end.z - b.start.z;
+  const determinant = dx * ez - dz * ex;
+  if (Math.abs(determinant) < 0.15 * Math.hypot(dx, dz) * Math.hypot(ex, ez)) return null;
+  const t = ((b.start.x - a.start.x) * ez - (b.start.z - a.start.z) * ex) / determinant;
+  const point = { x: a.start.x + t * dx, z: a.start.z + t * dz };
+  return distance(point, a.end) <= 0.65 && distance(point, b.start) <= 0.65 ? point : null;
+}
+
+function closedOutline(walls: Wall[], origin?: Point) {
+  const edges = walls.map(({ x1, z1, x2, z2 }) => [
+    { start: { x: x1, z: z1 }, end: { x: x2, z: z2 } },
+    { start: { x: x2, z: z2 }, end: { x: x1, z: z1 } },
+  ]);
+  let best: { outline: Point[]; direction: Point; walls: Wall[]; score: number } | null = null;
+  for (const [startIndex, directions] of edges.entries()) {
+    for (const first of directions) {
+      const visited = new Set([startIndex]);
+      let current = first;
+      const outline: Point[] = [];
+      while (visited.size <= edges.length) {
+        const closure = outline.length >= 2 ? nearCorner(current, first) : null;
+        let next: { edge: Edge; index: number; corner: Point } | null = null;
+        let gap = closure ? distance(current.end, first.start) : Infinity;
+        for (const [index, pair] of edges.entries()) {
+          if (visited.has(index)) continue;
+          for (const edge of pair) {
+            const distanceBetweenEnds = distance(current.end, edge.start);
+            if (distanceBetweenEnds >= gap) continue;
+            const corner = nearCorner(current, edge);
+            if (!corner) continue;
+            next = { edge, index, corner };
+            gap = distanceBetweenEnds;
+          }
+        }
+        if (next) {
+          outline.push(next.corner);
+          visited.add(next.index);
+          current = next.edge;
+        } else {
+          if (closure) outline.push(closure);
+          else outline.length = 0;
+          break;
+        }
+      }
+      if (outline.length < 3 || outline.length > 32) continue;
+      const valid = outline.every((a, index) => {
+        const b = outline[(index + 1) % outline.length];
+        const c = outline[(index + 2) % outline.length];
+        return distance(a, b) >= 0.25 && Math.abs(cross(a, b, c)) > 0.01
+          && outline.every((p, other) => other === index || (index + 1) % outline.length === other
+            || (other + 1) % outline.length === index || !segmentsCross(a, b, p, outline[(other + 1) % outline.length]));
+      });
+      const area = Math.abs(outlineArea(outline));
+      if (!valid || area < 0.64) continue;
+      const score = area + (origin && insideOutline(origin, outline) ? 401 : 0);
+      if (!best || score > best.score + 0.01) {
+        best = { outline, direction: walls[startIndex].along, walls: [...visited].map((index) => walls[index]), score };
+      }
+    }
+  }
+  return best;
+}
+
+function projectedOpening(opening: Surface, edgeIndex: number, a: Point, b: Point, floor: number, height: number) {
+  const span = distance(a, b);
+  const axis = { x: (b.x - a.x) / span, z: (b.z - a.z) / span };
+  const offset = (x: number, z: number) => ({ x: x - a.x, z: z - a.z });
+  const first = offset(opening.x1, opening.z1), last = offset(opening.x2, opening.z2);
+  const normal = { x: -axis.z, z: axis.x };
+  const error = Math.max(Math.abs(project(first, normal)), Math.abs(project(last, normal)));
+  if (error > 0.22) return null;
+  const p = project(first, axis), q = project(last, axis);
+  const start = meter(Math.max(0, Math.min(p, q)));
+  const end = meter(Math.min(span, Math.max(p, q)));
+  const bottom = meter(Math.max(0, opening.bottom - floor));
+  const top = meter(Math.min(height, opening.top - floor));
+  return end - start >= 0.25 && top - bottom >= 0.2
+    ? { opening: { edge: edgeIndex, start, end, bottom, top }, error } : null;
+}
+
 export function scanLayout(data: unknown, fallbackHeight: number): (Dimensions & { scan: RoomScan }) | null {
   if (!data || typeof data !== 'object') return null;
-  const raw = data as { engine?: unknown; walls?: unknown; doors?: unknown; origin?: Point; floor?: number; ceiling?: number };
+  const raw = data as { engine?: unknown; walls?: unknown; doors?: unknown; windows?: unknown; openings?: unknown;
+    origin?: Point; floor?: number; ceiling?: number };
   if (raw.engine !== 'arcore' && raw.engine !== 'roomplan') return null;
   if (!Array.isArray(raw.walls)) return null;
   const walls = raw.walls.slice(0, 48).filter(surface).flatMap((wall): Wall[] => {
     const x = wall.x2 - wall.x1, z = wall.z2 - wall.z1;
     const span = Math.hypot(x, z);
-    return span >= 0.8 && wall.top - wall.bottom >= 0.7 ? [{ ...wall, span, along: { x: x / span, z: z / span } }] : [];
+    return span >= 0.6 && span <= 30 && wall.top - wall.bottom >= 0.7
+      ? [{ ...wall, span, along: { x: x / span, z: z / span } }] : [];
   }).sort((a, b) => b.span - a.span);
-  if (walls.length < 4) return null;
+  if (walls.length < 3) return null;
 
-  const origin = raw.origin && Number.isFinite(raw.origin.x) && Number.isFinite(raw.origin.z)
-    ? raw.origin
-    : { x: walls.reduce((sum, w) => sum + w.x1 + w.x2, 0) / (2 * walls.length),
-        z: walls.reduce((sum, w) => sum + w.z1 + w.z2, 0) / (2 * walls.length) };
-  for (const { along: horizontal } of walls) {
-    const vertical = { x: -horizontal.z, z: horizontal.x };
-    const sides = enclosingWalls(walls, origin, horizontal, vertical);
-    const endsOfRoom = enclosingWalls(walls, origin, vertical, horizontal);
-    if (!sides || !endsOfRoom) continue;
-    const width = meter(sides.far.edge - sides.near.edge);
-    const length = meter(endsOfRoom.far.edge - endsOfRoom.near.edge);
-    if (width < 0.8 || width > 20 || length < 0.8 || length > 20) continue;
-    const boundaries = [sides.near.wall, sides.far.wall, endsOfRoom.near.wall, endsOfRoom.far.wall];
-    const scannedHeight = raw.engine === 'roomplan'
-      ? median(boundaries.map((wall) => wall.top - wall.bottom))
-      : (raw.ceiling ?? Number.NaN) - (raw.floor ?? Number.NaN);
-    const heightFromScan = scannedHeight >= 1.8 && scannedHeight <= 6;
-    if (!heightFromScan && raw.engine === 'roomplan') continue;
-    const height = meter(heightFromScan ? scannedHeight : fallbackHeight);
-    if (!Number.isFinite(height) || height < 1.8 || height > 6) return null;
-
-    const wallAxes = [
-      { wall: 'left', normal: horizontal, along: vertical, edge: sides.near.edge, start: endsOfRoom.near.edge, length },
-      { wall: 'right', normal: horizontal, along: vertical, edge: sides.far.edge, start: endsOfRoom.near.edge, length },
-      { wall: 'back', normal: vertical, along: horizontal, edge: endsOfRoom.near.edge, start: sides.near.edge, length: width },
-      { wall: 'front', normal: vertical, along: horizontal, edge: endsOfRoom.far.edge, start: sides.near.edge, length: width },
-    ] as const;
-    const doors: Door[] = [];
-    for (const doorway of (Array.isArray(raw.doors) ? raw.doors.slice(0, 24).filter(surface) : [])) {
-      if (Math.abs(doorway.bottom - median(boundaries.map((wall) => wall.bottom))) > 0.3) continue;
-      const side = wallAxes.find((entry) => ends(doorway, entry.normal).every((coordinate) => Math.abs(coordinate - entry.edge) < 0.18));
-      if (!side) continue;
-      const [start, end] = ends(doorway, side.along);
-      const offset = meter(Math.max(0, start - side.start));
-      const doorWidth = meter(Math.min(side.length, end - side.start) - offset);
-      const doorHeight = meter(Math.min(height, doorway.top - doorway.bottom));
-      if (doorWidth >= 0.35 && doorWidth <= 2.8 && doorHeight >= 1.3) {
-        doors.push({ wall: side.wall, start: offset, width: doorWidth, height: doorHeight });
+  const trackedOrigin = raw.origin && Number.isFinite(raw.origin.x) && Number.isFinite(raw.origin.z) ? raw.origin : undefined;
+  const outline = closedOutline(walls, trackedOrigin);
+  if (outline) {
+    const xAxis = outline.direction;
+    const zAxis = { x: -xAxis.z, z: xAxis.x };
+    const points = outline.outline.map((point) => ({ x: project(point, xAxis), z: project(point, zAxis) }));
+    const [left, right] = [Math.min(...points.map(({ x }) => x)), Math.max(...points.map(({ x }) => x))];
+    const [back, front] = [Math.min(...points.map(({ z }) => z)), Math.max(...points.map(({ z }) => z))];
+    const width = meter(right - left), length = meter(front - back);
+    const floor = raw.engine === 'roomplan' ? median(outline.walls.map((wall) => wall.bottom)) : raw.floor ?? 0;
+    const measuredHeight = raw.engine === 'roomplan' ? median(outline.walls.map((wall) => wall.top - wall.bottom))
+      : (raw.ceiling ?? NaN) - (raw.floor ?? NaN);
+    const heightFromScan = measuredHeight >= 1.8 && measuredHeight <= 6;
+    const height = meter(heightFromScan ? measuredHeight : fallbackHeight);
+    if (width >= 0.8 && width <= 20 && length >= 0.8 && length <= 20 && height >= 1.8 && height <= 6) {
+      const openings: RoomOpening[] = [];
+      for (const [kind, collection] of [['door', raw.doors], ['window', raw.windows], ['opening', raw.openings]] as const) {
+        if (!Array.isArray(collection)) continue;
+        for (const opening of collection.slice(0, 32).filter(surface)) {
+          const matches = outline.outline.flatMap((a, edge) => {
+            const match = projectedOpening(opening, edge, a, outline.outline[(edge + 1) % points.length], floor, height);
+            return match ? [match] : [];
+          }).sort((a, b) => a.error - b.error);
+          if (matches[0]) openings.push({ ...matches[0].opening, kind });
+        }
       }
+      const centerX = (left + right) / 2, centerZ = (back + front) / 2;
+      return { width, length, height, scan: { engine: raw.engine, doors: [], heightFromScan,
+        layout: { outline: points.map((p) => ({ x: p.x - centerX, z: p.z - centerZ })), openings } } };
     }
-    return { width, length, height, scan: { engine: raw.engine, doors, heightFromScan } };
   }
+
   return null;
 }

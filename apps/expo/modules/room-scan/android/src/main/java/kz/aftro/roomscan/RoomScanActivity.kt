@@ -76,7 +76,7 @@ class RoomScanActivity : Activity() {
       onWalls = { count -> runOnUiThread {
         if (!isFinishing) {
           status.text = label("walls", "Wall surfaces detected") + " · " + count
-          finishScan.isEnabled = count >= 4
+          finishScan.isEnabled = count >= 3
         }
       } },
       onError = { runOnUiThread { fail() } },

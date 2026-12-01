@@ -1,23 +1,48 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { OnlineSession } from './accountApi';
+import { accountClient } from './accountClient';
 import type { AppCopy, Language } from './copy';
+import { LiveCameraPanel } from './LiveCameraPanel';
 import { RoomPreview } from './PreviewScreen';
 import { fitsSofa, roomQuantities, sofas, type Finish, type Room, type Sofa } from './room';
 import { Button, Status, Switcher, colors, layout, roomImages } from './ui';
 
-export function RoomScreen({ room, sample, text, language, full, saving, saved, error, onFinish, onSofa, onFull, onEdit, onSave }: {
+export function RoomScreen({ room, sample, text, language, full, saving, saved, error, syncError, session,
+  onFinish, onSofa, onFull, onEdit, onSave }: {
   room: Room; sample: boolean; text: AppCopy; language: Language; full: boolean;
-  saving: boolean; saved: boolean; error: boolean;
+  saving: boolean; saved: boolean; error: boolean; syncError: boolean; session: OnlineSession | null;
   onFinish: (finish: Finish) => void; onSofa: (sofa: Sofa) => void; onFull: () => void; onEdit: () => void; onSave: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const [choosingSofa, setChoosingSofa] = useState(false);
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
   const measurementLabel = room.source === 'camera' ? text.estimate : text.entered;
-  const measures = roomQuantities(room);
-  const finishOptions: { id: Finish; name: string }[] =
-    (['before', 'warm', 'light'] as const).map((id) => ({ id, name: text[id] }));
-  const selector = <Switcher options={finishOptions} value={room.finish} onChange={onFinish} />;
+  const { width, length, height } = room;
+  const outline = room.scan?.layout?.outline;
+  const dimensions = useMemo(() => ({ width, length, height, outline }), [width, length, height, outline]);
+  const token = session?.accessToken;
+  const [serverEstimate, setServerEstimate] = useState<{ dimensions: typeof dimensions; values: ReturnType<typeof roomQuantities> } | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    void accountClient.estimate(token, dimensions).then((values) => {
+      if (active) setServerEstimate({ dimensions, values });
+    }).catch(() => { /* The device can still show the local estimate. */ });
+    return () => { active = false; };
+  }, [token, dimensions]);
+  const verifiedEstimate = serverEstimate?.dimensions === dimensions ? serverEstimate.values : null;
+  const measures = verifiedEstimate ?? roomQuantities(room);
+  const selector = <View style={styles.finishGrid}>
+    {(['before', 'warm', 'light'] as const).map((finish) => {
+      const selected = finish === room.finish;
+      return <Pressable key={finish} accessibilityRole="button" accessibilityState={{ selected }}
+        onPress={() => onFinish(finish)} style={[styles.finishCard, selected && styles.finishActive]}>
+        <Image accessible={false} source={roomImages[finish]} style={[styles.finishImage, full && styles.compactFinish]} />
+        <Text style={styles.finishText}>{text[finish]}</Text>
+      </Pressable>;
+    })}
+  </View>;
   const wideFits = fitsSofa(room, 'wide');
   const sofaId = room.sofa === 'wide' && wideFits ? 'wide' : 'compact';
   const sofa = room.finish !== 'before' && fitsSofa(room, 'compact') ? sofas[sofaId] : null;
@@ -46,9 +71,11 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
       onSofaPress={() => setChoosingSofa(true)} onUnavailable={() => setFailed(true)} />;
 
   if (full) return <View style={layout.screen}>
-    <View style={styles.fullTop}><Text style={layout.body}>{sofa ? text.sofaTourHelp : text.viewFirst}</Text>{selector}</View>
     {preview}
-    {sofaControls && <View style={styles.fullTop}>{sofaControls}</View>}
+    <ScrollView style={styles.tourTools} contentContainerStyle={styles.fullTools}>
+      {selector}
+      {sofaControls}
+    </ScrollView>
   </View>;
 
   return (
@@ -58,10 +85,12 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
         <Text style={layout.body}>{room.scan ? text.autoScanned : sample ? text.sample : measurementLabel}</Text>
       </View>
       {preview}
+      <Text style={layout.body}>{sofa ? text.sofaTourHelp : text.resultHelp}</Text>
+      <Text accessibilityRole="header" style={layout.label}>{text.finish}</Text>
       {selector}
       {sofaControls}
-      <Button label={text.preview} onPress={onFull} disabled={failed} />
-      <Text style={layout.body}>{text.resultHelp}</Text>
+      <Button label={text.preview} arrow onPress={onFull} disabled={failed} />
+      <LiveCameraPanel text={text} finish={room.finish} onFinish={onFinish} />
       <View style={layout.panel}>
         <Text style={layout.label}>{text.review}</Text>
         <Text style={layout.body}>
@@ -69,7 +98,8 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
         </Text>
         {room.scan && !room.scan.heightFromScan && <Text style={layout.body}>{text.autoScanHeightUsed}</Text>}
         {room.scan?.engine === 'roomplan' && <Text style={layout.body}>
-          {text.autoScanDoors} {format.format(room.scan.doors.length)}
+          {text.autoScanDoors} {format.format(room.scan.layout?.openings.filter(({ kind }) => kind === 'door').length
+            ?? room.scan.doors.length)}
         </Text>}
         {([{ label: text.floor, value: measures.floor }, { label: text.walls, value: measures.wall },
           { label: text.materials, value: measures.order }]).map(({ label, value }) => (
@@ -79,11 +109,13 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
           </View>
         ))}
         <Text style={layout.body}>{text.wallsNote}</Text>
+        {verifiedEstimate && <Status>{text.backendEstimate}</Status>}
       </View>
       {!sample && <>
         <Button label={text.edit} onPress={onEdit} secondary disabled={saving} />
         <Button label={saving ? text.saving : text.save} onPress={onSave} disabled={saving} />
         {error && <Status error>{text.saveError}</Status>}
+        {syncError && <Status error>{text.roomSyncedError}</Status>}
         {saved && <Status>{text.saved}</Status>}
       </>}
     </ScrollView>
@@ -95,7 +127,15 @@ const styles = StyleSheet.create({
   measure: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingTop: 11, borderTopWidth: 1, borderColor: colors.line },
   measureLabel: { color: colors.ink, fontSize: 14, flexShrink: 1 },
   value: { color: colors.ink, fontWeight: '800', fontSize: 15 },
-  fullTop: { paddingHorizontal: 16, paddingVertical: 9, gap: 9 },
+  finishGrid: { flexDirection: 'row', gap: 7 },
+  finishCard: { flex: 1, minHeight: 52, alignItems: 'stretch', justifyContent: 'flex-start', padding: 4,
+    borderWidth: 2, borderColor: colors.line, borderRadius: 13, backgroundColor: colors.surface, overflow: 'hidden' },
+  finishActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  finishImage: { width: '100%', height: 49, borderRadius: 7, backgroundColor: colors.accentSoft },
+  compactFinish: { height: 34 },
+  finishText: { color: colors.ink, textAlign: 'center', fontSize: 12, fontWeight: '700', paddingVertical: 5, paddingHorizontal: 2 },
+  tourTools: { flexGrow: 0, maxHeight: '45%', borderTopWidth: 1, borderColor: colors.line },
+  fullTools: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
   sofaControls: { gap: 8 },
   fallback: { gap: 12 },
   image: { width: '100%', height: 245, borderRadius: 20 },
