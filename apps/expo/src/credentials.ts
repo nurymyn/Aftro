@@ -7,7 +7,7 @@ export type LocalAccount = AccountIdentity & {
   version: 1; salt: string; verifier: string; serverLinked?: true;
 };
 
-export const minPasswordLength = 15;
+export const minPasswordLength = 8;
 export const maxPasswordLength = 128;
 
 export function normalizeIdentifier(method: LoginMethod, raw: string) {
