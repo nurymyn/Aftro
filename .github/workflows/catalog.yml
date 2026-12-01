@@ -10,12 +10,28 @@ permissions:
 
 jobs:
   catalog:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      PGUSER: aftro_ci
+      PGPASSWORD: aftro-ci-local
+      PGDATABASE: aftro
+      PGHOST: 127.0.0.1
+      DATABASE_URL: postgresql://aftro_ci:aftro-ci-local@127.0.0.1:5432/aftro
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Start PostgreSQL and seed the catalog
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -h /var/run/postgresql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE aftro_ci WITH LOGIN PASSWORD 'aftro-ci-local'"
+          sudo -u postgres psql -h /var/run/postgresql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE aftro OWNER aftro_ci"
+          psql -v ON_ERROR_STOP=1 -f database/init/001_create_catalog.sql -f database/init/002_seed_demo_catalog.sql
+          python -m pip install -r services/api/requirements.txt
       - name: Start catalog
-        run: docker compose up --build --detach
+        run: python -m uvicorn --app-dir services/api main:app > "$RUNNER_TEMP/aftro-api.log" 2>&1 &
       - name: Verify the sample apartment and finish packages
         run: |
           curl --fail --silent --show-error --retry 20 --retry-all-errors \
@@ -23,7 +39,4 @@ jobs:
           python3 -c 'import json; from pathlib import Path; data = json.loads(Path("/tmp/apartment.json").read_text()); assert {item["slug"] for item in data["finishes"]} == {"light", "warm"}'
       - name: Show service logs after a failure
         if: failure()
-        run: docker compose logs
-      - name: Stop catalog
-        if: always()
-        run: docker compose down --volumes
+        run: cat "$RUNNER_TEMP/aftro-api.log"
