@@ -1,19 +1,14 @@
 """Role-based access and material estimates for signed-in users."""
 
-from math import hypot
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from accounts import RoomDimensions, database, get_account, json_request, public_account
+from accounts import database, get_account, json_request, public_account
+from room_data import RoomDimensions, RoomPoint, outline_metrics
 
 router = APIRouter(prefix="/api/v1/auth")
-
-
-class RoomPoint(BaseModel):
-    x: float = Field(ge=-20, le=20, allow_inf_nan=False)
-    z: float = Field(ge=-20, le=20, allow_inf_nan=False)
 
 
 class EstimateInput(RoomDimensions):
@@ -34,12 +29,11 @@ def estimate_materials(room: EstimateInput) -> dict[str, float]:
     floor = room.width * room.length
     perimeter = 2 * (room.width + room.length)
     if room.outline:
-        edges = list(zip(room.outline, room.outline[1:] + room.outline[:1]))
-        lengths = [hypot(b.x - a.x, b.z - a.z) for a, b in edges]
-        floor = abs(sum(a.x * b.z - b.x * a.z for a, b in edges)) / 2
-        perimeter = sum(lengths)
-        if min(lengths) < 0.24 or not 0.63 <= floor <= room.width * room.length + 0.22:
-            raise HTTPException(422, "invalid_room_outline")
+        try:
+            floor, spans = outline_metrics(room, room.outline)
+        except ValueError as error:
+            raise HTTPException(422, "invalid_room_outline") from error
+        perimeter = sum(spans)
     return {"floor": floor, "wall": perimeter * room.height, "order": floor * 1.1}
 
 

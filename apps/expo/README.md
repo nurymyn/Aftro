@@ -38,7 +38,9 @@ npm.cmd run start:dev
 
 ### Где лежат данные
 
-Пользователей и роли показывает `public.aftro_accounts`. При сохранении комнаты в онлайн-сессии размеры и отделка отправляются в `public.aftro_rooms`. Полный контур остаётся в файле комнаты на телефоне. Экспорт в профиль сохраняет этот контур в JSON.
+Пользователей и роли показывает `public.aftro_accounts`. При сохранении комнаты в онлайн-сессии размеры, отделка и контур записываются в `public.aftro_rooms`. Открой сохранённую комнату через **Профиль → Открыть из базы**. Экспорт из профиля сохраняет контур в JSON.
+
+[Практическая работа №6](../../docs/practical-work-6.md)
 
 [Как показать роли и Python-расчёт](../../docs/practical-work.md)
 
@@ -163,6 +165,11 @@ GitHub Actions (artifact `aftro-android-development`) and checks that the
 iPhone app compiles.
 
 ### Open the saved room in pgAdmin
+
+For online sessions, the app saves the room dimensions, finish and scan contour in
+`public.aftro_rooms`. Use **Profile → Open from database** to reopen that room in 3D.
+
+To import a separate copy from a phone export:
 
 1. In **Profile**, tap **Export for pgAdmin**. Transfer the JSON file to Windows.
 2. Start the local PostgreSQL service. In the Aftro folder, double-click

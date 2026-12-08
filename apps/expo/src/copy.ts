@@ -1,5 +1,9 @@
 export const copy = {
   "en": {
+    "serverRoomOpen": "Open from database",
+    "serverRoomLoading": "Loading room…",
+    "serverRoomEmpty": "No room has been saved to the database.",
+    "serverRoomError": "Could not open the room. Check the connection and try again.",
     "after": "After",
     "comparePhoto": "Compare before and after renovation",
     "displayName": "Your name",
@@ -160,6 +164,10 @@ export const copy = {
     "retry": "Try again"
   },
   "kk": {
+    "serverRoomOpen": "Дерекқордан ашу",
+    "serverRoomLoading": "Бөлме жүктелуде…",
+    "serverRoomEmpty": "Дерекқорда сақталған бөлме жоқ.",
+    "serverRoomError": "Бөлме ашылмады. Байланысты тексеріп, қайталап көр.",
     "after": "Кейін",
     "comparePhoto": "Жөндеуге дейінгі және кейінгі көріністі салыстыру",
     "displayName": "Атың",
@@ -320,6 +328,10 @@ export const copy = {
     "retry": "Қайталау"
   },
   "ru": {
+    "serverRoomOpen": "Открыть из базы",
+    "serverRoomLoading": "Комната загружается…",
+    "serverRoomEmpty": "В базе нет сохранённой комнаты.",
+    "serverRoomError": "Не удалось открыть комнату. Проверь соединение и попробуй снова.",
     "after": "После",
     "comparePhoto": "Сравнить комнату до и после ремонта",
     "displayName": "Твоё имя",

@@ -12,7 +12,7 @@ import { copy, isLanguage, type Language } from './copy';
 import type { AccountIdentity, LocalAccount } from './credentials';
 import { LiveCameraPanel } from './LiveCameraPanel';
 import { loadLocalAccount } from './localAccount';
-import { claimLegacyRoom, restoreRoom, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
+import { claimLegacyRoom, restoreRoom, roomFromSnapshot, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen } from './MeasureScreen';
 import { sampleRoom, type Finish, type Room } from './room';
 import { RoomCompare } from './RoomCompare';
@@ -41,17 +41,22 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
   const [savedRoom, setSavedRoom] = useState<Room | null>(null);
   const [saveError, setSaveError] = useState(false);
   const [syncError, setSyncError] = useState(false);
+  const [serverLoading, setServerLoading] = useState(false);
+  const [serverStatus, setServerStatus] = useState<'serverRoomEmpty' | 'serverRoomError' | null>(null);
   const [shareError, setShareError] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [liveFinish, setLiveFinish] = useState<Finish>('warm');
 
   useEffect(() => {
     let active = true;
-    void restoreRoom(account).then((result) => {
+    void restoreRoom(account).then(async (local) => {
+      if (!active) return;
+      const remote = !local && online ? await accountClient.loadRoom(online.accessToken).catch(() => null) : null;
+      const result = local ?? (remote ? roomFromSnapshot(remote) : null);
       if (active && result) setLastRoom((previous) => previous ?? result);
     });
     return () => { active = false; };
-  }, [account]);
+  }, [account, online]);
 
   function openRoom(result: Room, isSample = false, id: string | null = null) {
     setRoom(result);
@@ -81,7 +86,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       setRoomId(stored.id);
       if (online) {
         try {
-          await accountClient.saveRoom(online.accessToken, room);
+          await accountClient.saveRoom(online.accessToken, stored);
         } catch {
           setSyncError(true);
           return;
@@ -92,6 +97,27 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       setSaveError(true);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function openServerRoom() {
+    if (!online || serverLoading) return;
+    setServerLoading(true);
+    setServerStatus(null);
+    try {
+      const remote = await accountClient.loadRoom(online.accessToken);
+      if (!remote) {
+        setServerStatus('serverRoomEmpty');
+        return;
+      }
+      const saved = roomFromSnapshot(remote);
+      setLastRoom((previous) => previous ?? saved);
+      openRoom(saved, false, saved.id);
+      setSavedRoom(saved);
+    } catch {
+      setServerStatus('serverRoomError');
+    } finally {
+      setServerLoading(false);
     }
   }
 
@@ -182,13 +208,16 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
             {shareError && <Status error>{text.exportError}</Status>}
           </> : <>
             <Text style={layout.body}>{text.emptyRooms}</Text>
-            <Button label={text.start} secondary onPress={() => beginMeasure()} />
+            <Button label={text.start} secondary disabled={serverLoading} onPress={() => beginMeasure()} />
           </>}
+          {online && <Button label={serverLoading ? text.serverRoomLoading : text.serverRoomOpen}
+            secondary disabled={serverLoading} onPress={() => void openServerRoom()} />}
+          {serverStatus && <Status error={serverStatus === 'serverRoomError'}>{text[serverStatus]}</Status>}
         </View>
         <View style={layout.panel}>
           <Text style={layout.label}>{text.language}</Text>
           <LanguagePicker language={language} onChange={onLanguage} />
-          <Button label={text.signOut} onPress={onSignOut} secondary disabled={sharing || saving} />
+          <Button label={text.signOut} onPress={onSignOut} secondary disabled={sharing || saving || serverLoading} />
         </View>
       </ScrollView>}
       {page === 'admin' && (online?.role === 'admin' ? <AdminScreen session={online} language={language} text={text} />
@@ -196,8 +225,8 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       {!focused && <View style={styles.tabs}>
         {homeTabs.map((tab) => {
           const selected = page === tab || (tab === 'home' && page === 'result');
-          return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected, disabled: saving }}
-            disabled={saving}
+          return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected, disabled: saving || serverLoading }}
+            disabled={saving || serverLoading}
             onPress={() => tab === 'scan' ? beginMeasure() : setPage(tab)}
             style={styles.tab}>
             <View style={[styles.iconWrap, selected && styles.selected]}><NavIcon tab={tab} /></View>
