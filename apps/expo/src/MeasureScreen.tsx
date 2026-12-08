@@ -1,11 +1,11 @@
 import { Camera } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { copy, type Language } from './copy';
 import { fitsSofa, parseMeasurement, type Room } from './room';
 import { roomScanner } from './roomScanner';
 import { scanLayout } from './scanLayout';
-import { Button, Field, Status, Switcher, layout } from './ui';
+import { Button, Field, Status, Switcher, colors, layout } from './ui';
 
 export function MeasureScreen({ language, initial, mode, onMode, onCamera, onResult }: {
   language: Language;
@@ -23,7 +23,7 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
   const [error, setError] = useState(false);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState<'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | null>(null);
+  const [scanError, setScanError] = useState<'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | 'invalidSize' | null>(null);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -40,7 +40,7 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
     if (!roomScanner || !supported || scanning) return;
     const fallbackHeight = parseMeasurement(height, 1.8, 6);
     if (Platform.OS === 'android' && fallbackHeight === null) {
-      setError(true);
+      setScanError('invalidSize');
       return;
     }
     setError(false);
@@ -86,11 +86,23 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
       sofa: sofa && fitsSofa(dimensions, sofa) ? sofa : undefined });
   }
 
+  const scannerHeight = supported && Platform.OS === 'android';
+  const heightField = <Field label={text.height + ' · ' + text.meters} keyboardType="decimal-pad"
+    value={height} maxLength={6} onChangeText={setHeight} />;
   return (
     <KeyboardAvoidingView style={layout.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={layout.scroll} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={layout.title}>{text.setup}</Text>
-        <Switcher options={[{ id: 'camera', name: text.measureCamera }, { id: 'manual', name: text.manual }]}
+        {roomScanner && <View style={[layout.panel, styles.scanner]}>
+          <Text accessibilityRole="header" style={styles.scannerTitle}>{text.scanRoom}</Text>
+          <Text style={layout.body}>{supported === false ? text.autoScanUnsupported : text.autoScanHint}</Text>
+          {scannerHeight && <>{heightField}<Text style={layout.body}>{text.autoScanFallback}</Text></>}
+          <Button label={scanning ? text.autoScanning : text.autoScan} arrow disabled={supported !== true || scanning}
+            onPress={() => void scanRoom()} />
+          {scanError && <Status error>{text[scanError]}</Status>}
+        </View>}
+        {roomScanner && <Text accessibilityRole="header" style={layout.label}>{text.roomTools}</Text>}
+        <Switcher options={[{ id: 'camera', name: text.guideCamera }, { id: 'manual', name: text.manual }]}
           value={mode} onChange={(value) => { onMode(value); setError(false); }} />
         <View style={layout.panel}>
           {mode === 'camera' ? <>
@@ -104,20 +116,18 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
             <Field label={text.length + ' · ' + text.meters} keyboardType="decimal-pad"
               value={length} maxLength={6} onChangeText={setLength} />
           </>}
-          <Field label={text.height + ' · ' + text.meters} keyboardType="decimal-pad"
-            value={height} maxLength={6} onChangeText={setHeight} />
-          {mode === 'camera' && <Text style={layout.body}>{text.ceilingHelp}</Text>}
+          {!scannerHeight && heightField}
+          {mode === 'camera' && !scannerHeight && <Text style={layout.body}>{text.ceilingHelp}</Text>}
           {error && <Status error>{text.invalidSize}</Status>}
-          <Button label={mode === 'camera' ? text.measureCamera : text.preview} onPress={submit} disabled={scanning} />
+          <Button label={mode === 'camera' ? text.measureCamera : text.preview} onPress={submit} disabled={scanning}
+            secondary={supported === true} />
         </View>
-        {roomScanner && <View style={layout.panel}>
-          {supported && Platform.OS === 'android' && <Text style={layout.body}>{text.autoScanFallback}</Text>}
-          {supported === false && <Text style={layout.body}>{text.autoScanUnsupported}</Text>}
-          <Button label={scanning ? text.autoScanning : text.autoScan} disabled={supported !== true || scanning}
-            onPress={() => void scanRoom()} />
-          {scanError && <Status error>{text[scanError]}</Status>}
-        </View>}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  scanner: { borderColor: '#F2D6C6', backgroundColor: '#FFF6EF' },
+  scannerTitle: { ...layout.label, fontSize: 21, letterSpacing: -0.45 },
+});

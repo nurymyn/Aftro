@@ -1,5 +1,14 @@
+import type { Dimensions, Point, Room } from './room';
+import type { RoomSnapshot } from './localRoom';
+
 export type AccountApiIssue = 'apiAddressMissing' | 'apiUnavailable' | 'invalidLogin' | 'passwordLength'
-  | 'incorrectLogin' | 'accountExists' | 'smsUnavailable' | 'invalidCode' | 'tooManyAttempts';
+  | 'incorrectLogin' | 'accountExists' | 'smsUnavailable' | 'invalidCode' | 'tooManyAttempts'
+  | 'permissionDenied' | 'sessionExpired' | 'invalidName' | 'ownRole';
+
+export type Role = 'admin' | 'user';
+export type Profile = { id: number; name: string; role: Role; identifier: string; kind: 'email' | 'phone' };
+export type OnlineSession = Profile & { accessToken: string };
+export type AdminUser = Profile & { room: (Dimensions & Pick<Room, 'finish'>) | null };
 
 export class AccountApiError extends Error {
   readonly issue: AccountApiIssue;
@@ -46,25 +55,31 @@ const responseIssues: Partial<Record<string, AccountApiIssue>> = {
   missing_code: 'invalidCode',
   invalid_code: 'invalidCode',
   too_many_attempts: 'tooManyAttempts',
+  permission_denied: 'permissionDenied',
+  sign_in_required: 'sessionExpired',
+  invalid_name: 'invalidName',
+  own_role: 'ownRole',
 };
 
-type AccountCredentials = { identifier: string; password: string; code?: string };
+type AccountCredentials = { identifier: string; password: string; code?: string; name?: string };
 
 export function createAccountApi(origin: string | null) {
-  async function post(path: string, body: Record<string, string | undefined>, timeoutMs: number) {
+  async function request(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH', body?: object,
+    accessToken?: string, timeoutMs = 6000) {
     if (!origin) throw new AccountApiError('apiAddressMissing');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(`${origin}/api/v1/auth/${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Aftro-Client': 'mobile' },
-        body: JSON.stringify(body),
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Aftro-Client': 'mobile',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
         credentials: 'omit',
         redirect: 'error',
       });
-      const payload = await response.json();
+      const payload = response.status === 204 ? undefined : await response.json();
       if (!response.ok) {
         const detail = typeof payload?.detail === 'string' ? payload.detail : '';
         const issue = Object.prototype.hasOwnProperty.call(responseIssues, detail) ? responseIssues[detail] : undefined;
@@ -79,19 +94,41 @@ export function createAccountApi(origin: string | null) {
     }
   }
 
-  async function authenticate(mode: 'register' | 'login', credentials: AccountCredentials) {
-    const account = await post(mode, credentials, credentials.code ? 15000 : 6000);
+  async function authenticate(mode: 'register' | 'login', credentials: AccountCredentials): Promise<OnlineSession> {
+    const account = await request(mode, 'POST', credentials, undefined, credentials.code ? 15000 : 6000);
     const kind = credentials.identifier.includes('@') ? 'email' : 'phone';
-    if (account?.identifier !== credentials.identifier || account.kind !== kind) {
+    if (account?.identifier !== credentials.identifier || account.kind !== kind || !Number.isSafeInteger(account.id)
+      || typeof account.name !== 'string' || (account.role !== 'user' && account.role !== 'admin')
+      || typeof account.access_token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(account.access_token)) {
       throw new AccountApiError('apiUnavailable');
     }
+    return { id: account.id, name: account.name, role: account.role, identifier: account.identifier, kind,
+      accessToken: account.access_token };
   }
 
   return {
     authenticate,
     async requestPhoneCode(phone: string) {
-      const result = await post('phone-code', { phone }, 15000);
+      const result = await request('phone-code', 'POST', { phone }, undefined, 15000);
       if (result?.sent !== true) throw new AccountApiError('apiUnavailable');
+    },
+    async signOut(accessToken: string) {
+      await request('logout', 'POST', {}, accessToken);
+    },
+    async saveRoom(accessToken: string, { width, length, height, source, finish, id, saved_at, sofa, scan }: RoomSnapshot) {
+      await request('room', 'PUT', { width, length, height, source, finish, id, saved_at, sofa, scan }, accessToken);
+    },
+    async loadRoom(accessToken: string): Promise<RoomSnapshot | null> {
+      return request('room', 'GET', undefined, accessToken);
+    },
+    async estimate(accessToken: string, dimensions: Dimensions & { outline?: Point[] }): Promise<{ floor: number; wall: number; order: number }> {
+      return request('estimate', 'POST', dimensions, accessToken);
+    },
+    async users(accessToken: string, query: string, after: number): Promise<{ users: AdminUser[]; next: number | null }> {
+      return request(`admin/users?q=${encodeURIComponent(query)}&after=${after}`, 'GET', undefined, accessToken);
+    },
+    async setRole(accessToken: string, id: number, role: Role): Promise<Profile> {
+      return request(`admin/users/${id}/role`, 'PATCH', { role }, accessToken);
     },
   };
 }

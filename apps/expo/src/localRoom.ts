@@ -9,6 +9,11 @@ import type { Room } from './room';
 const legacyRoomKey = 'aftro.local-room';
 const legacyOwnerKey = 'aftro.local-room.owner';
 export type SavedRoom = Room & { schema: 1; id: string; saved_at: string };
+export type RoomSnapshot = Room & Partial<Pick<SavedRoom, 'id' | 'saved_at'>>;
+
+export function roomFromSnapshot(room: RoomSnapshot): SavedRoom {
+  return { ...room, schema: 1, id: room.id ?? randomUUID(), saved_at: room.saved_at ?? new Date().toISOString() };
+}
 
 export async function claimLegacyRoom(account: AccountIdentity) {
   const values = new Map(await AsyncStorage.multiGet([legacyRoomKey, legacyOwnerKey]));

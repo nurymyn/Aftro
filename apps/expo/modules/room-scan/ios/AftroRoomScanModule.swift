@@ -1,3 +1,4 @@
+import ARKit
 import ExpoModulesCore
 import RoomPlan
 import UIKit
@@ -20,6 +21,25 @@ public final class AftroRoomScanModule: Module {
         }
 
         let controller = RoomScannerController(labels: labels, promise: promise)
+        controller.modalPresentationStyle = .fullScreen
+        presenter.present(controller, animated: true)
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("isLiveSupported") {
+      ARWorldTrackingConfiguration.isSupported
+    }.runOnQueue(.main)
+
+    AsyncFunction("startLive") { (config: String, promise: Promise) in
+      MainActor.assumeIsolated {
+        guard ARWorldTrackingConfiguration.isSupported,
+              let presenter = self.appContext?.utilities?.currentViewController(),
+              !(presenter is LiveCameraController) else {
+          promise.reject("LIVE_UNAVAILABLE", "The live camera is unavailable")
+          return
+        }
+
+        let controller = LiveCameraController(config: config, promise: promise)
         controller.modalPresentationStyle = .fullScreen
         presenter.present(controller, animated: true)
       }
@@ -107,6 +127,8 @@ private final class RoomScannerController: UIViewController, RoomCaptureViewDele
       "engine": "roomplan",
       "walls": room.walls.map(surface),
       "doors": room.doors.map(surface),
+      "windows": room.windows.map(surface),
+      "openings": room.openings.map(surface),
     ]
     capture.delegate = nil
     dismiss(animated: true) { result?.resolve(payload) }

@@ -14,6 +14,74 @@ function aftroSofaBounds(room, sofa) {
   return { min: [-sofa.width / 2, 0.12, back], max: [sofa.width / 2, 0.77, back + sofa.depth] };
 }
 
+function aftroCross(a, b, c) {
+  return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+function aftroAreaTwice(outline) {
+  return outline.reduce((sum, a, index) => {
+    const b = outline[(index + 1) % outline.length];
+    return sum + a.x * b.z - b.x * a.z;
+  }, 0);
+}
+
+function aftroTriangulate(outline) {
+  const remaining = [...outline];
+  if (aftroAreaTwice(outline) < 0) remaining.reverse();
+  const triangles = [];
+  while (remaining.length > 3) {
+    const ear = remaining.findIndex((b, i) => {
+      const a = remaining[(i + remaining.length - 1) % remaining.length];
+      const c = remaining[(i + 1) % remaining.length];
+      return aftroCross(a, b, c) > 0.00001 && !remaining.some((p) =>
+        p !== a && p !== b && p !== c
+        && aftroCross(a, b, p) >= -0.00001 && aftroCross(b, c, p) >= -0.00001 && aftroCross(c, a, p) >= -0.00001);
+    });
+    if (ear < 0) return [];
+    triangles.push([remaining[(ear + remaining.length - 1) % remaining.length],
+      remaining[ear], remaining[(ear + 1) % remaining.length]]);
+    remaining.splice(ear, 1);
+  }
+  if (remaining.length === 3) triangles.push(remaining);
+  return triangles;
+}
+
+function aftroClearance(room, point) {
+  const outline = room.layout.outline;
+  let inside = false, clearance = Infinity;
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i], b = outline[(i + 1) % outline.length];
+    if ((a.z > point.z) !== (b.z > point.z)
+      && point.x < a.x + (b.x - a.x) * (point.z - a.z) / (b.z - a.z)) inside = !inside;
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const along = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.z - a.z) * dz) / (dx * dx + dz * dz)));
+    clearance = Math.min(clearance, Math.hypot(point.x - a.x - dx * along, point.z - a.z - dz * along));
+  }
+  return inside ? clearance : -clearance;
+}
+
+function aftroSpawn(room) {
+  const defaultPoint = { x: 0, z: room.length * 0.37 };
+  if (!room.layout || aftroClearance(room, defaultPoint) >= 0.2) return defaultPoint;
+  const candidates = aftroTriangulate(room.layout.outline).map(([a, b, c]) =>
+    ({ x: (a.x + b.x + c.x) / 3, z: (a.z + b.z + c.z) / 3 }));
+  return candidates.reduce((best, point) => aftroClearance(room, point) > aftroClearance(room, best) ? point : best, defaultPoint);
+}
+
+function aftroWalk(room, position, dx, dz) {
+  if (!room.layout) {
+    const x = room.width / 2 - 0.15, z = room.length / 2 - 0.15;
+    return { x: Math.max(-x, Math.min(x, position.x + dx)), z: Math.max(-z, Math.min(z, position.z + dz)) };
+  }
+  let next = { x: position.x, z: position.z };
+  for (let i = 1; i <= 4; i++) {
+    const candidate = { x: position.x + dx * i / 4, z: position.z + dz * i / 4 };
+    if (aftroClearance(room, candidate) < 0.08) break;
+    next = candidate;
+  }
+  return next;
+}
+
 function aftroMesh(finish, room, sofa) {
   const theme = aftroPresets[finish];
   const vertices = [];
@@ -33,6 +101,42 @@ function aftroMesh(finish, room, sofa) {
     }
   }
 
+  function scannedRoom(layout, height) {
+    const { outline, openings } = layout;
+    const floor = aftroColor(theme.floor), ceiling = aftroColor(theme.ceiling), wall = aftroColor(theme.wall);
+    for (const triangle of aftroTriangulate(outline)) {
+      for (const { x, z } of triangle) vertices.push(x, 0, z, 0, 1, 0, ...floor);
+      for (const { x, z } of triangle) vertices.push(x, height, z, 0, -1, 0, ...ceiling);
+    }
+    const winding = Math.sign(aftroAreaTwice(outline));
+    outline.forEach((a, i) => {
+      const b = outline[(i + 1) % outline.length];
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      const dx = (b.x - a.x) / length, dz = (b.z - a.z) / length;
+      const onWall = openings.filter(({ edge }) => edge === i);
+      const columns = [0, length, ...onWall.flatMap(({ start, end }) => [Math.min(length, start), Math.min(length, end)])]
+        .sort((x, y) => x - y);
+      function quad(start, end, bottom, top, rgb = wall) {
+        if (end - start < 0.001 || top - bottom < 0.001) return;
+        for (const [u, y] of [[start, bottom], [end, bottom], [end, top], [start, bottom], [end, top], [start, top]]) {
+          vertices.push(a.x + u * dx, y, a.z + u * dz, -dz * winding, 0, dx * winding, ...rgb);
+        }
+      }
+      for (let j = 1; j < columns.length; j++) {
+        const start = columns[j - 1], end = columns[j];
+        const holes = onWall.filter((hole) => hole.start < end && hole.end > start).sort((x, y) => x.bottom - y.bottom);
+        let bottom = 0;
+        for (const hole of holes) {
+          quad(start, end, bottom, hole.bottom);
+          // In the virtual scene, window openings show light through the glazing.
+          if (hole.kind === 'window') quad(start, end, Math.max(bottom, hole.bottom), hole.top, [0.73, 0.84, 0.91]);
+          bottom = Math.max(bottom, hole.top);
+        }
+        quad(start, end, bottom, height);
+      }
+    });
+  }
+
   if (room) {
     const { width: w, length: d, height: h } = room;
     const left = -w / 2, back = -d / 2;
@@ -49,22 +153,28 @@ function aftroMesh(finish, room, sofa) {
       }
       if (cursor < length) segment(cursor, 0, length - cursor, h);
     }
-    box(left, -0.12, back, w, 0.12, d, theme.floor);
-    box(left, h, back, w, 0.08, d, theme.ceiling);
-    drawWall('left', d, (offset, y, span, height) => box(left - 0.06, y, back + offset, 0.06, height, span, theme.wall, 0.96));
-    drawWall('right', d, (offset, y, span, height) => box(w / 2, y, back + offset, 0.06, height, span, theme.wall, 0.97));
-    drawWall('back', w, (offset, y, span, height) => box(left + offset, y, back - 0.06, span, height, 0.06, theme.wall));
-    drawWall('front', w, (offset, y, span, height) => box(left + offset, y, d / 2, span, height, 0.06, theme.wall, 0.95));
+    if (room.layout) {
+      scannedRoom(room.layout, h);
+    } else {
+      box(left, -0.12, back, w, 0.12, d, theme.floor);
+      box(left, h, back, w, 0.08, d, theme.ceiling);
+      drawWall('left', d, (offset, y, span, height) => box(left - 0.06, y, back + offset, 0.06, height, span, theme.wall, 0.96));
+      drawWall('right', d, (offset, y, span, height) => box(w / 2, y, back + offset, 0.06, height, span, theme.wall, 0.97));
+      drawWall('back', w, (offset, y, span, height) => box(left + offset, y, back - 0.06, span, height, 0.06, theme.wall));
+      drawWall('front', w, (offset, y, span, height) => box(left + offset, y, d / 2, span, height, 0.06, theme.wall, 0.95));
+    }
 
     if (finish !== "before") {
-      const rows = Math.ceil(w / 0.22);
-      for (let i = 0; i < rows; i++) {
-        const x = i * 0.22;
-        box(left + x, 0, back, Math.min(0.216, w - x), 0.006, d, theme.floor, 0.90 + (i % 4) * 0.039);
-      }
-      drawWall('back', w, (offset, y, span) => { if (!y) box(left + offset, 0, back, span, 0.065, 0.025, theme.trim); });
-      for (const [side, x] of [['left', left], ['right', w / 2 - 0.025]]) {
-        drawWall(side, d, (offset, y, span) => { if (!y) box(x, 0, back + offset, 0.025, 0.065, span, theme.trim); });
+      if (!room.layout) {
+        const rows = Math.ceil(w / 0.22);
+        for (let i = 0; i < rows; i++) {
+          const x = i * 0.22;
+          box(left + x, 0, back, Math.min(0.216, w - x), 0.006, d, theme.floor, 0.90 + (i % 4) * 0.039);
+        }
+        drawWall('back', w, (offset, y, span) => { if (!y) box(left + offset, 0, back, span, 0.065, 0.025, theme.trim); });
+        for (const [side, x] of [['left', left], ['right', w / 2 - 0.025]]) {
+          drawWall(side, d, (offset, y, span) => { if (!y) box(x, 0, back + offset, 0.025, 0.065, span, theme.trim); });
+        }
       }
       if (sofa) {
         const { width, depth } = sofa;
@@ -80,9 +190,11 @@ function aftroMesh(finish, room, sofa) {
           box(leftEdge + 0.17 + i * seatWidth, 0.37, rear + 0.18, seatWidth - 0.02, 0.06, depth - 0.20,
             theme.fabric, 1.06);
         }
-        box(-width * 0.43, 0.01, back + 0.91, width * 0.86, 0.012, Math.min(d * 0.36, 1.6), theme.rug);
-        box(-0.43, 0.36, back + 1.12, 0.86, 0.06, 0.43, theme.wood);
-        box(-0.19, 0.02, back + 1.21, 0.38, 0.34, 0.23, theme.wood);
+        if (!room.layout) {
+          box(-width * 0.43, 0.01, back + 0.91, width * 0.86, 0.012, Math.min(d * 0.36, 1.6), theme.rug);
+          box(-0.43, 0.36, back + 1.12, 0.86, 0.06, 0.43, theme.wood);
+          box(-0.19, 0.02, back + 1.21, 0.38, 0.34, 0.23, theme.wood);
+        }
       }
     }
     return new Float32Array(vertices);
@@ -203,21 +315,31 @@ function createAftroScene(canvas, room) {
     attribute vec3 position, normal, color;
     uniform mat4 projection, view;
     varying vec3 baseColor, worldPosition;
-    varying float light;
+    varying float light, floorFace;
     void main() {
       gl_Position = projection * view * vec4(position, 1.0);
       vec3 key = normalize(vec3(-0.7, 0.92, 0.32));
       light = 0.8 + 0.20 * max(dot(normal, key), 0.0);
       baseColor = color;
       worldPosition = position;
+      floorFace = step(0.9, normal.y) * (1.0 - step(0.001, abs(position.y)));
     }`,
     `precision mediump float;
     varying vec3 baseColor, worldPosition;
-    varying float light;
+    varying float light, floorFace;
+    uniform float planks;
     void main() {
       float bounce = 0.91 + 0.09 * smoothstep(0.0, 1.2, worldPosition.y);
       float daylight = 0.94 + 0.06 * smoothstep(-1.7, 2.2, worldPosition.x);
-      gl_FragColor = vec4(baseColor * light * bounce * daylight, 1.0);
+      float across = worldPosition.z / 0.19;
+      float row = floor(across);
+      float along = worldPosition.x / 1.2 + mod(row, 3.0) / 3.0;
+      float seam = min(min(fract(across), 1.0 - fract(across)) * 0.19,
+        min(fract(along), 1.0 - fract(along)) * 1.2);
+      float grain = 0.95 + 0.05 * sin(worldPosition.z * 112.0 + sin(worldPosition.x * 7.0));
+      float wood = grain * (0.98 + 0.09 * sin(floor(along) * 2.41 + row * 3.37))
+        * mix(0.65, 1.0, smoothstep(0.0015, 0.004, seam));
+      gl_FragColor = vec4(baseColor * light * bounce * daylight * mix(1.0, wood, planks * floorFace), 1.0);
     }`);
   const panelProgram = program(`
     attribute vec3 position;
@@ -234,6 +356,7 @@ function createAftroScene(canvas, room) {
     void main() { gl_FragColor = texture2D(content, tex); }`);
   const uniforms = (p) => ({ projection: gl.getUniformLocation(p, "projection"), view: gl.getUniformLocation(p, "view") });
   const meshUniforms = uniforms(meshProgram), panelUniforms = uniforms(panelProgram);
+  const planks = gl.getUniformLocation(meshProgram, "planks");
   const meshPositions = ["position", "normal", "color"].map((key) => gl.getAttribLocation(meshProgram, key));
   const panelPosition = gl.getAttribLocation(panelProgram, "position");
   const panelUV = gl.getAttribLocation(panelProgram, "uv");
@@ -255,12 +378,14 @@ function createAftroScene(canvas, room) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.enable(gl.DEPTH_TEST);
   let meshCount = 0;
+  let woodFloor = false;
 
   function setFinish(finish, sofa) {
     const geometry = aftroMesh(finish, room, sofa);
     gl.bindBuffer(gl.ARRAY_BUFFER, meshBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, geometry, gl.STATIC_DRAW);
     meshCount = geometry.length / 9;
+    woodFloor = Boolean(room?.layout) && finish !== "before";
   }
 
   function setPanel(title, hint) {
@@ -289,6 +414,7 @@ function createAftroScene(canvas, room) {
     gl.useProgram(meshProgram);
     gl.uniformMatrix4fv(meshUniforms.projection, false, projection);
     gl.uniformMatrix4fv(meshUniforms.view, false, view);
+    gl.uniform1f(planks, woodFloor ? 1 : 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, meshBuffer);
     for (const [index, attribute] of meshPositions.entries()) {
       gl.enableVertexAttribArray(attribute);

@@ -3,23 +3,30 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
+import type { OnlineSession } from './accountApi';
+import { accountClient } from './accountClient';
+import { AdminScreen } from './AdminScreen';
 import { AuthScreen } from './AuthScreen';
 import { CameraScreen } from './CameraScreen';
 import { copy, isLanguage, type Language } from './copy';
 import type { AccountIdentity, LocalAccount } from './credentials';
+import { LiveCameraPanel } from './LiveCameraPanel';
 import { loadLocalAccount } from './localAccount';
-import { claimLegacyRoom, restoreRoom, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
+import { claimLegacyRoom, restoreRoom, roomFromSnapshot, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen } from './MeasureScreen';
-import { sampleRoom, type Room } from './room';
+import { sampleRoom, type Finish, type Room } from './room';
+import { RoomCompare } from './RoomCompare';
 import { RoomScreen } from './RoomScreen';
-import { Brand, Button, LanguagePicker, Status, colors, layout, roomImages } from './ui';
+import { SearchScreen } from './SearchScreen';
+import { ActionRow, Brand, Button, LanguagePicker, Status, colors, layout, roomImages } from './ui';
 
-type Page = 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile';
-const homeTabs = ['home', 'scan', 'profile'] as const;
+type Page = 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile' | 'search' | 'admin';
+const homeTabs = ['home', 'scan', 'search', 'profile'] as const;
 const languageKey = 'aftro.language';
 
-function Workspace({ account, language, onLanguage, onSignOut }: {
+function Workspace({ account, online, language, onLanguage, onSignOut }: {
   account: AccountIdentity; language: Language; onLanguage: (locale: Language) => void; onSignOut: () => void;
+  online: OnlineSession | null;
 }) {
   const text = copy[language];
   const [page, setPage] = useState<Page>('home');
@@ -33,22 +40,30 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
   const [saving, setSaving] = useState(false);
   const [savedRoom, setSavedRoom] = useState<Room | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [syncError, setSyncError] = useState(false);
+  const [serverLoading, setServerLoading] = useState(false);
+  const [serverStatus, setServerStatus] = useState<'serverRoomEmpty' | 'serverRoomError' | null>(null);
   const [shareError, setShareError] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [liveFinish, setLiveFinish] = useState<Finish>('warm');
 
   useEffect(() => {
     let active = true;
-    void restoreRoom(account).then((result) => {
+    void restoreRoom(account).then(async (local) => {
+      if (!active) return;
+      const remote = !local && online ? await accountClient.loadRoom(online.accessToken).catch(() => null) : null;
+      const result = local ?? (remote ? roomFromSnapshot(remote) : null);
       if (active && result) setLastRoom((previous) => previous ?? result);
     });
     return () => { active = false; };
-  }, [account]);
+  }, [account, online]);
 
   function openRoom(result: Room, isSample = false, id: string | null = null) {
     setRoom(result);
     setRoomId(id);
     setSavedRoom(result === lastRoom ? result : null);
     setSaveError(false);
+    setSyncError(false);
     setSample(isSample);
     setPage('result');
   }
@@ -64,15 +79,45 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
     if (!room || sample || saving) return;
     setSaving(true);
     setSaveError(false);
+    setSyncError(false);
     try {
       const stored = await saveLocalRoom(account, room, roomId);
       setLastRoom(stored);
       setRoomId(stored.id);
+      if (online) {
+        try {
+          await accountClient.saveRoom(online.accessToken, stored);
+        } catch {
+          setSyncError(true);
+          return;
+        }
+      }
       setSavedRoom(room);
     } catch {
       setSaveError(true);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function openServerRoom() {
+    if (!online || serverLoading) return;
+    setServerLoading(true);
+    setServerStatus(null);
+    try {
+      const remote = await accountClient.loadRoom(online.accessToken);
+      if (!remote) {
+        setServerStatus('serverRoomEmpty');
+        return;
+      }
+      const saved = roomFromSnapshot(remote);
+      setLastRoom((previous) => previous ?? saved);
+      openRoom(saved, false, saved.id);
+      setSavedRoom(saved);
+    } catch {
+      setServerStatus('serverRoomError');
+    } finally {
+      setServerLoading(false);
     }
   }
 
@@ -89,32 +134,37 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
     }
   }
 
-  const focused = page === 'camera' || page === 'tour';
+  const focused = page === 'camera' || page === 'tour' || page === 'admin';
+  const name = online?.name ?? account.identifier.split('@')[0];
+  const roleName = online?.role === 'admin' ? text.adminRole : text.userRole;
+  const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
+  const roomDetail = lastRoom ? `${format.format(lastRoom.width)} × ${format.format(lastRoom.length)} ${text.meters}` : '';
+  const openSample = (finish: Finish = 'warm') => openRoom({ ...sampleRoom, source: 'manual', finish }, true);
   return (
     <View style={layout.screen}>
       <View style={styles.header}>
-        {focused ? <Pressable accessibilityRole="button" hitSlop={10}
-          onPress={() => setPage(page === 'camera' ? 'scan' : 'result')}>
-          <Text style={layout.link}>‹ {text.return}</Text>
+        {focused ? <Pressable accessibilityRole="button" accessibilityLabel={text.return} style={styles.back}
+          onPress={() => setPage(page === 'camera' ? 'scan' : page === 'admin' ? 'profile' : 'result')}>
+          <Text accessible={false} style={styles.backGlyph}>‹</Text>
         </Pressable> : <Brand />}
-        {focused && <Text style={layout.label}>{page === 'camera' ? text.scan : text.tour}</Text>}
+        {focused && <Text style={styles.headerTitle}>{page === 'camera' ? text.scan : page === 'admin' ? text.adminRole : text.tour}</Text>}
       </View>
-      {page === 'home' && <ScrollView contentContainerStyle={layout.scroll}>
-        <View style={styles.card}>
-          <Image source={roomImages.warm} style={styles.hero} />
-          <View style={styles.heroCopy}>
-            <Text accessibilityRole="header" style={styles.heroTitle}>{text.hero}</Text>
-            <Text style={styles.heroBody}>{text.heroNote}</Text>
-            <Button label={text.start} onPress={() => beginMeasure()} />
-          </View>
+      {page === 'home' && <ScrollView contentContainerStyle={[layout.scroll, styles.home]}>
+        <View style={styles.intro}>
+          <Text accessibilityRole="header" style={styles.heroTitle}>{text.hero}</Text>
+          <Text style={layout.body}>{text.heroNote}</Text>
         </View>
-        {lastRoom && <View style={layout.panel}>
-          <Text style={layout.label}>{text.recent}</Text>
-          <Text style={layout.body}>{lastRoom.width} × {lastRoom.length} {text.meters}</Text>
-          <Button label={text.open} secondary onPress={() => openRoom(lastRoom, false, lastRoom.id)} />
-        </View>}
-        <Button label={text.sample} secondary onPress={() => openRoom({ ...sampleRoom, source: 'manual', finish: 'warm' }, true)} />
+        <RoomCompare text={text} />
+        <Button label={text.scanRoom} arrow onPress={() => beginMeasure()} />
+        {lastRoom && <ActionRow label={text.recent} detail={roomDetail}
+          image={<Image accessible={false} source={roomImages[lastRoom.finish]} style={styles.thumb} />}
+          onPress={() => openRoom(lastRoom, false, lastRoom.id)} />}
+        <ActionRow label={text.sample} onPress={() => openSample()}
+          image={<Image accessible={false} source={roomImages.light} style={styles.thumb} />} />
+        <LiveCameraPanel text={text} finish={liveFinish} onFinish={setLiveFinish} />
       </ScrollView>}
+      {page === 'search' && <SearchScreen lastRoom={lastRoom} language={language} text={text}
+        onSaved={(stored) => openRoom(stored, false, stored.id)} onSample={openSample} />}
       {page === 'scan' && <MeasureScreen
         language={language} initial={draft} mode={mode} onMode={setMode}
         onCamera={(phoneHeight, height) => { setCalibration({ phoneHeight, height }); setPage('camera'); }}
@@ -124,43 +174,63 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
         onManual={() => beginMeasure('manual', draft)} />}
       {(page === 'result' || page === 'tour') && room && <RoomScreen
         room={room} text={text} language={language} sample={sample} full={page === 'tour'}
-        saving={saving} saved={room === savedRoom} error={saveError}
+        saving={saving} saved={room === savedRoom && !syncError} error={saveError} syncError={syncError} session={online}
         onFinish={(finish) => {
           setRoom((current) => current && current.finish !== finish ? { ...current, finish } : current);
           setSaveError(false);
+          setSyncError(false);
         }}
         onSofa={(sofa) => {
           setRoom((current) => current && current.sofa !== sofa ? { ...current, sofa } : current);
           setSaveError(false);
+          setSyncError(false);
         }}
         onFull={() => setPage('tour')} onEdit={() => beginMeasure('manual', room)} onSave={() => void save()} />}
       {page === 'profile' && <ScrollView contentContainerStyle={layout.scroll}>
-        <Text accessibilityRole="header" style={layout.title}>{text.profile}</Text>
+        <Text accessibilityRole="header" style={layout.title}>{text.accountTitle}</Text>
+        <View style={[layout.panel, styles.profileCard]}>
+          <View style={styles.avatar}><Text accessible={false} style={styles.avatarText}>{Array.from(name)[0]?.toLocaleUpperCase(language)}</Text></View>
+          <View style={styles.profileInfo}>
+            <Text style={styles.profileName}>{name}</Text>
+            <Text selectable style={layout.body}>{account.identifier}</Text>
+            <Text style={styles.role}>{online ? `${text.accountRole} · ${roleName} · #${online.id}` : text.offlineProfile}</Text>
+          </View>
+        </View>
+        {online?.role === 'admin' && <ActionRow label={text.usersTitle} onPress={() => setPage('admin')} />}
         <View style={layout.panel}>
           <Text style={layout.label}>{text.recent}</Text>
           {lastRoom ? <>
-            <Text style={layout.body}>{lastRoom.width} × {lastRoom.length} {text.meters}</Text>
+            <Text style={layout.body}>{roomDetail}</Text>
             <Button label={text.open} secondary onPress={() => openRoom(lastRoom, false, lastRoom.id)} />
             <Button label={sharing ? text.sharing : text.exportRoom} disabled={sharing}
               onPress={() => void exportRoom()} />
             <Text style={layout.body}>{text.exportHelp}</Text>
             {shareError && <Status error>{text.exportError}</Status>}
-          </> : <Text style={layout.body}>{text.emptyRooms}</Text>}
+          </> : <>
+            <Text style={layout.body}>{text.emptyRooms}</Text>
+            <Button label={text.start} secondary disabled={serverLoading} onPress={() => beginMeasure()} />
+          </>}
+          {online && <Button label={serverLoading ? text.serverRoomLoading : text.serverRoomOpen}
+            secondary disabled={serverLoading} onPress={() => void openServerRoom()} />}
+          {serverStatus && <Status error={serverStatus === 'serverRoomError'}>{text[serverStatus]}</Status>}
         </View>
         <View style={layout.panel}>
           <Text style={layout.label}>{text.language}</Text>
           <LanguagePicker language={language} onChange={onLanguage} />
-          <Button label={text.signOut} onPress={onSignOut} secondary disabled={sharing || saving} />
+          <Button label={text.signOut} onPress={onSignOut} secondary disabled={sharing || saving || serverLoading} />
         </View>
       </ScrollView>}
+      {page === 'admin' && (online?.role === 'admin' ? <AdminScreen session={online} language={language} text={text} />
+        : <View style={layout.scroll}><Status error>{text.permissionDenied}</Status></View>)}
       {!focused && <View style={styles.tabs}>
         {homeTabs.map((tab) => {
           const selected = page === tab || (tab === 'home' && page === 'result');
-          return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected, disabled: saving }}
-            disabled={saving}
+          return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected, disabled: saving || serverLoading }}
+            disabled={saving || serverLoading}
             onPress={() => tab === 'scan' ? beginMeasure() : setPage(tab)}
-            style={[styles.tab, selected && styles.selected]}>
-            <Text style={styles.tabLabel}>{text[tab]}</Text>
+            style={styles.tab}>
+            <View style={[styles.iconWrap, selected && styles.selected]}><NavIcon tab={tab} /></View>
+            <Text style={[styles.tabLabel, selected && styles.tabActive]}>{tab === 'profile' ? text.accountTitle : text[tab]}</Text>
           </Pressable>;
         })}
       </View>}
@@ -168,11 +238,22 @@ function Workspace({ account, language, onLanguage, onSignOut }: {
   );
 }
 
+function NavIcon({ tab }: { tab: typeof homeTabs[number] }) {
+  return <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.icon}>
+    {tab === 'home' ? <View style={styles.plan}><View style={styles.planX} /><View style={styles.planY} /></View>
+      : tab === 'search' ? <><View style={styles.lens} /><View style={styles.lensHandle} /></>
+      : tab === 'profile' ? <><View style={styles.personHead} /><View style={styles.personBody} /></>
+      : <>{[styles.topLeft, styles.topRight, styles.bottomLeft, styles.bottomRight].map((edge, index) =>
+        <View key={index} style={[styles.scanCorner, edge]} />)}<View style={styles.scanLine} /></>}
+  </View>;
+}
+
 function Aftro() {
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>('kk');
   const [account, setAccount] = useState<LocalAccount | null>(null);
   const [session, setSession] = useState<AccountIdentity | null>(null);
+  const [online, setOnline] = useState<OnlineSession | null>(null);
   const pendingCache = useRef<Promise<void> | null>(null);
   const [accountError, setAccountError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -205,7 +286,8 @@ function Aftro() {
     void AsyncStorage.setItem(languageKey, locale).catch(() => {});
   }
 
-  function openOnlineSession(identity: AccountIdentity, cache: () => Promise<LocalAccount>) {
+  function openOnlineSession(identity: AccountIdentity, verified: OnlineSession, cache: () => Promise<LocalAccount>) {
+    setOnline(verified);
     setSession(identity);
     // Let the workspace render before deriving the versioned offline password verifier.
     pendingCache.current = new Promise<void>((resolve) => setTimeout(resolve, 300))
@@ -217,7 +299,9 @@ function Aftro() {
 
   async function signOut() {
     await pendingCache.current;
+    setOnline(null);
     setSession(null);
+    if (online) void accountClient.signOut(online.accessToken).catch(() => {});
   }
 
   return (
@@ -228,11 +312,12 @@ function Aftro() {
           <Status error>{copy[language].accountUnavailable}</Status>
           <Button label={copy[language].retry} onPress={() => setAttempt((current) => current + 1)} />
         </View>
-        : session ? <Workspace account={session} language={language} onLanguage={chooseLanguage}
+        : session ? <Workspace account={session} online={online} language={language} onLanguage={chooseLanguage}
           onSignOut={() => void signOut()} />
         : <AuthScreen account={account} language={language} onLanguage={chooseLanguage} onOnlineAuth={openOnlineSession}
-          onAuth={(verified) => {
+          onAuth={(verified, serverSession) => {
           setAccount(verified);
+          setOnline(serverSession ?? null);
           setSession(verified);
         }} />}
     </SafeAreaView>
@@ -244,15 +329,43 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  header: { paddingVertical: 9, paddingHorizontal: 22, minHeight: 50, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  card: { backgroundColor: colors.dark, borderRadius: 25, overflow: 'hidden' },
-  hero: { width: '100%', height: 244 },
-  heroCopy: { gap: 13, padding: 18 },
-  heroTitle: { color: colors.surface, fontWeight: '700', fontSize: 28, letterSpacing: -0.5 },
-  heroBody: { color: '#e5dfd4', fontSize: 15, lineHeight: 21 },
-  tabs: { flexDirection: 'row', gap: 9, padding: 9, borderTopWidth: 1, borderColor: colors.line },
-  tab: { flex: 1, minHeight: 45, padding: 5, justifyContent: 'center', alignItems: 'center', borderRadius: 12 },
+  header: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingVertical: 7, paddingHorizontal: 20,
+    minHeight: 56, gap: 12, flexDirection: 'row', alignItems: 'center' },
+  back: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,
+    alignItems: 'center', justifyContent: 'center' },
+  backGlyph: { color: colors.ink, fontSize: 30, lineHeight: 32, includeFontPadding: false },
+  headerTitle: { ...layout.label, flex: 1 },
+  home: { paddingTop: 12, gap: 14 },
+  intro: { gap: 7, paddingBottom: 4 },
+  heroTitle: { color: colors.ink, fontWeight: '700', fontSize: 39, letterSpacing: -1.65 },
+  thumb: { width: 49, height: 45, borderRadius: 9, backgroundColor: colors.accentSoft },
+  profileCard: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: 54, height: 54, borderRadius: 17, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 24, fontWeight: '700', color: colors.ink, includeFontPadding: false },
+  profileInfo: { flex: 1, gap: 3 },
+  profileName: { color: colors.ink, fontWeight: '700', fontSize: 21, letterSpacing: -0.4 },
+  role: { color: '#843817', fontSize: 13, fontWeight: '700' },
+  tabs: { flexDirection: 'row', gap: 1, paddingHorizontal: 10, paddingVertical: 5,
+    borderTopWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  tab: { flex: 1, minHeight: 58, paddingVertical: 4, paddingHorizontal: 2, gap: 4, alignItems: 'center', justifyContent: 'center' },
+  iconWrap: { width: 43, height: 27, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   selected: { backgroundColor: colors.accentSoft },
-  tabLabel: { color: colors.ink, fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  tabLabel: { color: colors.muted, fontSize: 11, fontWeight: '600', textAlign: 'center' },
+  tabActive: { color: '#843817', fontWeight: '800' },
+  icon: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  plan: { width: 16, height: 15, borderWidth: 1.7, borderColor: colors.ink, borderRadius: 3 },
+  planX: { position: 'absolute', top: 0, bottom: 0, left: 5, width: 1.5, backgroundColor: colors.ink },
+  planY: { position: 'absolute', right: 0, top: 4, width: 6, height: 1.5, backgroundColor: colors.ink },
+  lens: { position: 'absolute', top: 3, left: 3, borderWidth: 1.7, borderColor: colors.ink, width: 11, height: 11, borderRadius: 7 },
+  lensHandle: { position: 'absolute', top: 12, left: 14, width: 1.7, height: 6, borderRadius: 1,
+    transform: [{ rotate: '-42deg' }], backgroundColor: colors.ink },
+  personHead: { width: 7, height: 7, borderRadius: 5, borderWidth: 1.6, borderColor: colors.ink, marginBottom: 2 },
+  personBody: { width: 13, height: 7, borderRadius: 4, borderWidth: 1.6, borderColor: colors.ink },
+  scanCorner: { position: 'absolute', width: 5, height: 5, borderColor: colors.ink },
+  topLeft: { top: 3, left: 2, borderTopWidth: 1.6, borderLeftWidth: 1.6 },
+  topRight: { top: 3, right: 2, borderTopWidth: 1.6, borderRightWidth: 1.6 },
+  bottomLeft: { bottom: 3, left: 2, borderBottomWidth: 1.6, borderLeftWidth: 1.6 },
+  bottomRight: { bottom: 3, right: 2, borderBottomWidth: 1.6, borderRightWidth: 1.6 },
+  scanLine: { width: 12, height: 1.5, backgroundColor: colors.ink, borderRadius: 1 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 14 },
 });
