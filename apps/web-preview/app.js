@@ -1,5 +1,7 @@
 const messages = {
   "en": {
+    "catalogEntry": "Rooms",
+    "catalogShortcut": "Room details",
     "walkthrough": "VR walkthrough",
     "title": "Aftro — Interface prototype",
     "interface": "Interface prototype",
@@ -70,6 +72,8 @@ const messages = {
     "sqMeters": "m²"
   },
   "kk": {
+    "catalogEntry": "Бөлмелер",
+    "catalogShortcut": "Бөлме деректері",
     "walkthrough": "VR туры",
     "title": "Aftro — Интерфейс прототипі",
     "interface": "Интерфейс прототипі",
@@ -140,6 +144,8 @@ const messages = {
     "sqMeters": "м²"
   },
   "ru": {
+    "catalogEntry": "Комнаты",
+    "catalogShortcut": "Данные комнаты",
     "walkthrough": "VR-тур",
     "title": "Aftro — Прототип интерфейса",
     "interface": "Прототип интерфейса",

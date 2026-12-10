@@ -41,6 +41,9 @@
   .brand-mark::before { top: .04em; right: 0; }
   .brand-mark::after { bottom: .04em; left: 0; }
   .topbar-label { color: var(--muted); border-left: 1px solid var(--line); padding-left: 20px; font-size: 13px; }
+  .catalog-link { margin-inline-start: auto; white-space: nowrap; font-size: 13px; font-weight: 750; }
+  .catalog-link:hover { text-decoration: underline; }
+  .catalog-link + .vr-link { margin-inline-start: 0; }
   .vr-link { margin-inline-start: auto; white-space: nowrap; color: var(--orange-dark); font-size: 13px; font-weight: 650; }
   .vr-link:hover { text-decoration: underline; }
   .language-select { min-height: 37px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--ink); font: inherit; font-size: 13px; }

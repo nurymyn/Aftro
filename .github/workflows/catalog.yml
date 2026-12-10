@@ -3,7 +3,7 @@ name: Catalog checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feat/interior-render]
 
 permissions:
   contents: read
@@ -46,6 +46,8 @@ jobs:
           python -c 'import json, sys; data = json.load(open(sys.argv[1])); assert data["name"] == "Aftro CI room"; assert {item["slug"] for item in data["finishes"]} == {"light", "warm"}' "$RUNNER_TEMP/aftro-apartment.json"
       - name: Verify accounts and saved finishes
         run: python scripts/check-accounts.py
+      - name: Verify room list and detail reads for practical work 7–8
+        run: python scripts/check-catalog.py
       - name: Verify Expo signup writes a PostgreSQL account
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/expo/scripts/check-shared-account.mjs
       - name: Show API logs after a failure
