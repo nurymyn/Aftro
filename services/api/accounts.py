@@ -232,7 +232,7 @@ def register(payload: Registration, request: Request, response: Response) -> dic
     name = " ".join((payload.name or "").split()) or None
     if name and not name.isprintable():
         raise HTTPException(422, "invalid_name")
-    if len(payload.password) < 15:
+    if len(payload.password) < 8:
         raise HTTPException(422, "short_password")
     if kind == "phone" and not CODE.fullmatch(payload.code or ""):
         raise HTTPException(422, "missing_code")

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="kk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aftro — Бөлмелер</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="catalog.css">
+  <script src="catalog.js" defer></script>
+</head>
+<body>
+  <header class="catalog-bar">
+    <a class="brand" href="./" aria-label="Aftro"><span class="brand-mark" aria-hidden="true"></span> AFTRO</a>
+    <nav aria-label="Aftro">
+      <a href="./" data-text="home">Басты бет</a>
+      <a href="./catalog.html" aria-current="page" data-text="rooms">Бөлмелер</a>
+    </nav>
+    <select id="catalog-language" class="language-select" aria-label="Интерфейс тілі" data-label="language">
+      <option value="kk" lang="kk">Қазақша</option>
+      <option value="ru" lang="ru">Русский</option>
+      <option value="en" lang="en">English</option>
+    </select>
+  </header>
+
+  <main class="catalog-main">
+    <section id="catalog-list" aria-labelledby="list-title" hidden>
+      <div class="catalog-hero">
+        <div class="catalog-hero-copy">
+          <h1 id="list-title" tabindex="-1" data-text="rooms">Бөлмелер</h1>
+          <p data-text="intro">Бөлменің өлшемін және жөндеу нұсқаларын бір жерден қараңыз.</p>
+        </div>
+      </div>
+      <form id="catalog-filters" class="catalog-filters" novalidate>
+        <div class="catalog-field">
+          <label for="catalog-search" data-text="search">Атауы бойынша іздеу</label>
+          <input id="catalog-search" type="search" maxlength="60" autocomplete="off" data-placeholder="searchHint" placeholder="Мысалы, Demo Kitchen">
+        </div>
+        <div class="catalog-field">
+          <label for="catalog-area" data-text="minArea">Ең аз аудан, м²</label>
+          <input id="catalog-area" type="number" min="0" max="10000" step="any" inputmode="decimal" aria-describedby="catalog-area-error" data-placeholder="areaHint" placeholder="Мысалы, 12">
+          <small id="catalog-area-error" hidden data-text="areaError">0 мен 10 000 аралығындағы сан енгізіңіз.</small>
+        </div>
+        <div class="catalog-field">
+          <label for="catalog-sort" data-text="sort">Сұрыптау</label>
+          <select id="catalog-sort">
+            <option value="name" data-text="byName">Атауы бойынша</option>
+            <option value="area" data-text="byArea">Үлкен ауданнан бастап</option>
+          </select>
+        </div>
+        <button class="button secondary" type="reset" data-text="clear">Сүзгілерді тазарту</button>
+      </form>
+      <p id="list-status" class="catalog-status" role="status"></p>
+      <button id="list-retry" class="button secondary" type="button" data-text="retry" hidden>Қайта жүктеу</button>
+      <div id="room-grid" class="room-grid" aria-busy="false"></div>
+    </section>
+
+    <section id="catalog-detail" aria-labelledby="detail-title" hidden>
+      <a id="back-to-list" class="button secondary catalog-back" href="./catalog.html"><span aria-hidden="true">←</span> <span data-text="back">Бөлмелерге қайту</span></a>
+      <p id="detail-status" class="catalog-status" role="status"></p>
+      <button id="detail-retry" class="button secondary" type="button" data-text="retry" hidden>Қайта жүктеу</button>
+      <article id="room-detail" aria-busy="false" hidden>
+        <div id="detail-cover" class="catalog-hero catalog-detail-hero">
+          <div class="catalog-hero-copy">
+            <p data-text="detail">Бөлме деректері</p>
+            <h1 id="detail-title" tabindex="-1"></h1>
+          </div>
+        </div>
+        <dl class="room-facts" id="room-facts"></dl>
+        <h2 class="catalog-heading" data-text="finishes">Әрлеу нұсқалары</h2>
+        <div id="room-finishes" class="room-finishes"></div>
+      </article>
+    </section>
+  </main>
+  <noscript>Бөлмелерді ашу үшін JavaScript қосыңыз.</noscript>
+</body>
+</html>

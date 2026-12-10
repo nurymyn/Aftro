@@ -68,9 +68,14 @@ print("Account checks passed: registration, login, revocation, validation, and s
 mobile = build_opener()
 mobile_headers = {"X-Aftro-Client": "mobile"}
 mobile_email = f"{uuid4().hex}@example.test"
-mobile_credentials = {"identifier": mobile_email, "password": PASSWORD}
+mobile_credentials = {"identifier": mobile_email, "password": "Aftro!82"}
 request(mobile, "/room", 401)
 request(mobile, "/room", 401, "PUT", {"width": 3.2, "length": 4.1, "height": 2.7, "source": "camera"})
+short_password, _ = request(
+    mobile, "/register", 422, "POST",
+    {**mobile_credentials, "password": mobile_credentials["password"][:-1]}, mobile_headers,
+)
+assert short_password == {"detail": "short_password"}
 mobile_profile, mobile_response = request(
     mobile, "/register", 201, "POST", mobile_credentials, mobile_headers,
 )

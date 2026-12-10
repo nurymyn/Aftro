@@ -27,6 +27,13 @@ struct LiveRoomBounds {
   let along: SIMD2<Float>
   let across: SIMD2<Float>
 
+  func contains(_ point: SIMD2<Float>, padding: Float) -> Bool {
+    let offset = point - corner
+    let width = simd_length(along), depth = simd_length(across)
+    return (-padding...(width + padding)).contains(simd_dot(offset, along) / width)
+      && (-padding...(depth + padding)).contains(simd_dot(offset, across) / depth)
+  }
+
   init?(walls: [Wall], inside: SIMD2<Float>) {
     func sides(_ normal: SIMD2<Float>) -> [(Float, Wall)] {
       let tangent = SIMD2<Float>(-normal.y, normal.x)
@@ -41,9 +48,14 @@ struct LiveRoomBounds {
         (0.8...20).contains(far.0 - near.0) else { return [] }
       return [near, far]
     }
-    func reaches(_ wall: Wall, _ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Bool {
-      (simd_distance(wall.start, a) <= 0.6 && simd_distance(wall.end, b) <= 0.6)
-        || (simd_distance(wall.end, a) <= 0.6 && simd_distance(wall.start, b) <= 0.6)
+    func supportsEdge(_ wall: Wall, _ start: SIMD2<Float>, _ end: SIMD2<Float>) -> Bool {
+      let edge = end - start
+      let length = simd_length(edge), axis = edge / length
+      let a = simd_dot(wall.start - start, axis), b = simd_dot(wall.end - start, axis)
+      let low = min(a, b), high = max(a, b)
+      let overlap = min(length, high) - max(0, low)
+      let missingAtEnd = min(1.35, max(0.6, length * 0.30))
+      return overlap >= 0.55 * length && low <= missingAtEnd && high >= length - missingAtEnd
     }
     for reference in walls {
       let x = simd_normalize(reference.end - reference.start)
@@ -55,7 +67,7 @@ struct LiveRoomBounds {
       let b = x * right.0 + z * back.0
       let c = x * right.0 + z * front.0
       let d = x * left.0 + z * front.0
-      guard reaches(back.1, a, b), reaches(right.1, b, c), reaches(front.1, c, d), reaches(left.1, d, a)
+      guard supportsEdge(back.1, a, b), supportsEdge(right.1, b, c), supportsEdge(front.1, c, d), supportsEdge(left.1, d, a)
         else { continue }
       let interior = walls.contains {
         let center = ($0.start + $0.end) / 2

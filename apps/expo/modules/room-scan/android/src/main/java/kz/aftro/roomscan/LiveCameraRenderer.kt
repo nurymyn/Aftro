@@ -58,7 +58,9 @@ internal class LiveCameraRenderer(
   private val viewProjection = FloatArray(16)
   private var lastStatusTime = 0L
   private var lastStatus: LiveStatus? = null
-  private var roomBounds: List<FloorPoint>? = null
+  private data class Coverage(val corners: List<FloorPoint>, val floorY: Float, val ceilingY: Float?)
+  private var coverage: Coverage? = null
+  private var highestCameraY: Float? = null
   private var failed = false
 
   fun requestPhoto() {
@@ -104,7 +106,8 @@ internal class LiveCameraRenderer(
       if (textureSession !== active) {
         active.setCameraTextureName(texture)
         textureSession = active
-        roomBounds = null
+        coverage = null
+        highestCameraY = null
       }
       val currentRotation = rotation()
       if (displayedRotation != currentRotation) {
@@ -133,27 +136,26 @@ internal class LiveCameraRenderer(
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
         val estimate = frame.lightEstimate
         val brightness = if (estimate.state == LightEstimate.State.VALID) estimate.pixelIntensity else 0.5f
-        val surfaces = classify(active, camera.pose.ty())
+        val cameraY = camera.pose.ty()
+        val referenceY = maxOf(highestCameraY ?: cameraY, cameraY)
+        highestCameraY = referenceY
+        val position = FloorPoint(camera.pose.tx(), camera.pose.tz())
+        val previous = coverage
+        if (previous != null && !containsRoomPoint(previous.corners, position, 0.5f)) coverage = null
+        val surfaces = classify(active, cameraY, referenceY)
         walls = surfaces.count { it.second === Kind.WALL }
         floors = surfaces.count { it.second === Kind.FLOOR }
-        if (frame.timestamp - lastStatusTime >= 400_000_000) {
-          val floor = largest(surfaces, Kind.FLOOR)
-          roomBounds = floor?.let {
-            val vertical = surfaces.mapNotNull { (plane, kind) -> if (kind === Kind.WALL) trackedWall(plane) else null }
-              .filter { wall -> wall.top > it.centerPose.ty() + 1.15f && wall.bottom < it.centerPose.ty() + 0.65f }
-            liveRoomBounds(vertical, FloorPoint(it.centerPose.tx(), it.centerPose.tz()))
-          }
-        }
+        if (frame.timestamp - lastStatusTime >= 400_000_000) updateCoverage(surfaces, position)
         val colors = palette
         if (colors != null && !comparing) drawSurfaces(surfaces, colors, brightness)
-      } else roomBounds = null
+      }
       if (photoRequested) {
         photoRequested = false
         onPhoto(capture())
       }
       if (frame.timestamp - lastStatusTime >= 400_000_000) {
         lastStatusTime = frame.timestamp
-        val status = LiveStatus(tracking, walls, floors, roomBounds != null)
+        val status = LiveStatus(tracking, walls, if (coverage != null) maxOf(1, floors) else floors, tracking && coverage != null)
         if (status != lastStatus) {
           lastStatus = status
           onStatus(status)
@@ -169,15 +171,29 @@ internal class LiveCameraRenderer(
   private fun largest(surfaces: List<Pair<Plane, Kind>>, kind: Kind): Plane? =
     surfaces.filter { it.second === kind }.maxByOrNull { it.first.extentX * it.first.extentZ }?.first
 
+  private fun updateCoverage(surfaces: List<Pair<Plane, Kind>>, position: FloorPoint) {
+    val floor = largest(surfaces, Kind.FLOOR)?.centerPose ?: return
+    val seenWalls = surfaces.mapNotNull { (plane, kind) -> if (kind === Kind.WALL) trackedWall(plane) else null }
+      .filter { wall -> wall.top > floor.ty() + 1.15f && wall.bottom < floor.ty() + 0.65f }
+    val corners = liveRoomBounds(seenWalls, position)
+      ?: liveRoomBounds(seenWalls, FloorPoint(floor.tx(), floor.tz()))
+      ?: return
+    if (!containsRoomPoint(corners, position, 0.5f)) return
+    val ceilingY = largest(surfaces, Kind.CEILING)?.centerPose?.ty()
+      ?.takeIf { it - floor.ty() in 1.8f..6f }
+    val previousCeiling = coverage?.takeIf { kotlin.math.abs(it.floorY - floor.ty()) < 0.15f }?.ceilingY
+    coverage = Coverage(corners, floor.ty(), ceilingY ?: previousCeiling)
+  }
+
   /** Decide which tracked planes are walls, the floor or the ceiling; tables and shelves are skipped. */
-  private fun classify(active: Session, cameraY: Float): List<Pair<Plane, Kind>> {
+  private fun classify(active: Session, cameraY: Float, referenceY: Float): List<Pair<Plane, Kind>> {
     val planes = active.getAllTrackables(Plane::class.java).filter {
       it.subsumedBy == null && it.trackingState == TrackingState.TRACKING
     }
     // The floor is the lowest large upward-facing plane, well below a hand-held phone.
     val floorY = planes.filter {
       it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.extentX * it.extentZ >= 0.3f &&
-        it.centerPose.ty() < cameraY - 0.8f
+        it.centerPose.ty() < referenceY - 0.8f
     }.minOfOrNull { it.centerPose.ty() }
     return planes.mapNotNull { plane ->
       val y = plane.centerPose.ty()
@@ -226,27 +242,8 @@ internal class LiveCameraRenderer(
     glUniform1f(glGetUniformLocation(surface, "brightness"), brightness.coerceIn(0.15f, 0.9f))
     val paint = glGetUniformLocation(surface, "paint")
     val planks = glGetUniformLocation(surface, "planks")
-    val bounds = roomBounds
-    val fullFloor = bounds?.let { largest(surfaces, Kind.FLOOR) }
-    val fullCeiling = fullFloor?.let { floor ->
-      largest(surfaces, Kind.CEILING)?.takeIf { it.centerPose.ty() - floor.centerPose.ty() in 1.8f..6f }
-    }
-    for ((plane, kind) in surfaces) {
-      val color = when (kind) {
-        Kind.WALL -> colors.wall
-        Kind.FLOOR -> colors.floor
-        Kind.CEILING -> colors.ceiling ?: continue
-      }
-      val continuous = when (kind) {
-        Kind.FLOOR -> fullFloor
-        Kind.CEILING -> fullCeiling
-        Kind.WALL -> null
-      }
-      val count = if (continuous != null && bounds != null) {
-        if (plane !== continuous) continue
-        boundaryFan(bounds, plane.centerPose.ty())
-      } else fan(plane)
-      if (count < 3) continue
+    fun draw(kind: Kind, color: FloatArray, count: Int) {
+      if (count < 3) return
       glUniform3f(paint, color[0], color[1], color[2])
       glUniform1f(planks, if (kind == Kind.FLOOR) 1f else 0f)
       vertices.rewind()
@@ -254,6 +251,21 @@ internal class LiveCameraRenderer(
       glEnableVertexAttribArray(surfacePosition)
       glDrawArrays(GL_TRIANGLE_FAN, 0, count)
       glDisableVertexAttribArray(surfacePosition)
+    }
+    val room = coverage
+    for ((plane, kind) in surfaces) {
+      val color = when (kind) {
+        Kind.WALL -> colors.wall
+        Kind.FLOOR -> if (room == null) colors.floor else continue
+        Kind.CEILING -> if (room?.ceilingY == null) colors.ceiling ?: continue else continue
+      }
+      draw(kind, color, fan(plane))
+    }
+    if (room != null) {
+      draw(Kind.FLOOR, colors.floor, boundaryFan(room.corners, room.floorY))
+      if (room.ceilingY != null && colors.ceiling != null) {
+        draw(Kind.CEILING, colors.ceiling, boundaryFan(room.corners, room.ceilingY))
+      }
     }
     glDisable(GL_BLEND)
     glDisable(GL_DEPTH_TEST)

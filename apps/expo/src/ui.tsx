@@ -38,14 +38,14 @@ export function Button({ label, onPress, secondary, disabled, arrow }: {
   );
 }
 
-export function Switcher<T extends string>({ options, value, onChange }: {
-  options: readonly { id: T; name: string }[]; value: T; onChange: (value: T) => void;
+export function Switcher<T extends string>({ options, value, onChange, disabled }: {
+  options: readonly { id: T; name: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean;
 }) {
   return (
     <View style={styles.switcher}>
       {options.map((item) => (
-        <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: item.id === value }}
-          onPress={() => onChange(item.id)} style={[styles.option, item.id === value && styles.selected]}>
+        <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: item.id === value, disabled }}
+          disabled={disabled} onPress={() => onChange(item.id)} style={[styles.option, item.id === value && styles.selected]}>
           <Text style={styles.optionText}>{item.name}</Text>
         </Pressable>
       ))}
