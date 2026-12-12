@@ -12,21 +12,21 @@ type State = 'loading' | 'ready' | 'error' | 'missing';
 
 export const catalogCopy = {
   kk: {
-    title: 'Бөлмелер каталогы', intro: 'Өлшемдер мен әрлеу нұсқалары', demo: 'Демо бөлме деректері', search: 'Атауы бойынша іздеу', example: 'Мысалы, Demo Kitchen', minArea: 'Ең аз аудан, м²',
+    title: 'Бөлмелер каталогы', intro: 'Өлшемдер мен әрлеу нұсқалары', search: 'Атауы бойынша іздеу', example: 'Мысалы, Demo Kitchen', minArea: 'Ең аз аудан, м²',
     minHint: 'Мысалы, 12', areaError: '0 мен 10 000 аралығындағы сан енгізіңіз.', name: 'Атауы бойынша', largest: 'Кең бөлмелер алдымен', clear: 'Сүзгілерді тазарту',
     loading: 'Деректер жүктелуде…', error: 'Дерек жүктелмеді. Python серверін тексеріп, қайта көріңіз.', retry: 'Қайта жүктеу', missing: 'Бөлме табылмады. Тізімнен басқа бөлме таңдаңыз.',
     empty: 'Каталогта бөлме жоқ.', noMatch: 'Сәйкес бөлме табылмады. Сүзгілерді тазалап көріңіз.', count: 'Бөлме саны', back: 'Бөлмелерге қайту', finishes: 'Әрлеу нұсқалары', noFinish: 'Бұл бөлмеге әрлеу қосылмаған.',
     width: 'Ені', length: 'Ұзындығы', height: 'Биіктігі', area: 'Ауданы', wall: 'Қабырға', floor: 'Еден', m: 'м', m2: 'м²',
   },
   ru: {
-    title: 'Каталог комнат', intro: 'Размеры и варианты отделки', demo: 'Данные демо-комнаты', search: 'Поиск по названию', example: 'Например, Demo Kitchen', minArea: 'Мин. площадь, м²',
+    title: 'Каталог комнат', intro: 'Размеры и варианты отделки', search: 'Поиск по названию', example: 'Например, Demo Kitchen', minArea: 'Мин. площадь, м²',
     minHint: 'Например, 12', areaError: 'Введите число от 0 до 10 000.', name: 'По названию', largest: 'Сначала просторные', clear: 'Сбросить фильтры',
     loading: 'Загрузка данных…', error: 'Не удалось загрузить данные. Проверьте сервер Python и повторите попытку.', retry: 'Загрузить снова', missing: 'Комната не найдена. Выберите другую из списка.',
     empty: 'В каталоге нет комнат.', noMatch: 'Подходящих комнат нет. Попробуйте сбросить фильтры.', count: 'Комнат', back: 'К списку комнат', finishes: 'Варианты отделки', noFinish: 'Для этой комнаты пока нет вариантов отделки.',
     width: 'Ширина', length: 'Длина', height: 'Высота', area: 'Площадь', wall: 'Стены', floor: 'Пол', m: 'м', m2: 'м²',
   },
   en: {
-    title: 'Room catalog', intro: 'Measurements and finishes', demo: 'Demo room details', search: 'Search by name', example: 'For example, Demo Kitchen', minArea: 'Minimum area, m²',
+    title: 'Room catalog', intro: 'Measurements and finishes', search: 'Search by name', example: 'For example, Demo Kitchen', minArea: 'Minimum area, m²',
     minHint: 'For example, 12', areaError: 'Enter a number from 0 to 10,000.', name: 'By name', largest: 'Largest first', clear: 'Clear filters',
     loading: 'Loading data…', error: 'Could not load data. Check the Python server and try again.', retry: 'Try again', missing: 'Room not found. Choose a different room from the list.',
     empty: 'There are no rooms in the catalog.', noMatch: 'No rooms match. Try clearing the filters.', count: 'Rooms', back: 'Back to rooms', finishes: 'Finishes', noFinish: 'There are no finishes for this room yet.',
@@ -36,9 +36,9 @@ export const catalogCopy = {
 
 const floorArea = ({ width_m, length_m }: Summary) => width_m * length_m;
 
-export function CatalogScreen({ language, initialSlug }: { language: Language; initialSlug: string | null }) {
+export function CatalogScreen({ language }: { language: Language }) {
   const text = catalogCopy[language];
-  const [slug, setSlug] = useState(initialSlug);
+  const [slug, setSlug] = useState<string | null>(null);
   const [rooms, setRooms] = useState<Summary[] | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [state, setState] = useState<State>('loading');

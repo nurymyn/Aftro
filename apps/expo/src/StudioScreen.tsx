@@ -17,11 +17,13 @@ type Operation = 'pick' | 'render' | 'share' | 'preview';
 const maxPlanBytes = 10 * 1024 * 1024;
 const planTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 
-export function StudioScreen({ source, language, online }: {
+export function StudioScreen({ source, language, online, initialPhoto }: {
+  initialPhoto?: string;
   source: RenderSource; language: Language; online: OnlineSession | null;
 }) {
   const text = studioCopy[language];
-  const [input, setInput] = useState<Reference | null>(null);
+  const [input, setInput] = useState<Reference | null>(
+    initialPhoto && source === 'photo' ? { uri: initialPhoto, name: '', preview: true } : null);
   const [style, setStyle] = useState<RenderStyle>('warm');
   const [view, setView] = useState<PlanView>('whole');
   const [renders, setRenders] = useState<Record<string, string>>({});

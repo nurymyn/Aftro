@@ -41,6 +41,18 @@ OpenAI API. Храни её на сервере и не добавляй в мо
 Результат можно использовать как эскиз дизайна. Для измерений открой
 «Измерить» и используй доступный способ замера.
 
+### Комната через камеру в Expo Go
+
+На iPhone или Android открой **Комната через камеру** и разреши доступ.
+Совмести четыре точки с углами дальней стены. Нажми **Фото** для фиксации
+кадра, затем **Углы** для корректировки. Сравни исходный вид и два варианта
+отделки, настрой насыщенность и поделись JPEG без элементов управления.
+
+Отделка трёх стен, пола и потолка рассчитывается на телефоне. Границы заданы
+в координатах экрана. При движении телефона нужна повторная настройка.
+Окна, мебель и двери автоматически не выделяются. В AI-студию передаётся
+исходный снимок. Отправка на сервер происходит при запуске генерации.
+
 ### Сканирование и Live Camera
 
 Для автоматического сканирования и Live Camera нужен development build. Скачай артефакт `aftro-android-development` из успешного запуска [Expo app](https://github.com/nurymyn/Aftro/actions/workflows/expo.yml) или собери свой клиент.
@@ -172,6 +184,18 @@ npx.cmd eas-cli@latest device:create
 npx.cmd eas-cli@latest build --profile development --platform ios
 npm.cmd run start:dev
 ```
+
+### Room camera in Expo Go
+
+On iOS or Android open **Room camera**, allow access and drag the dots to the
+corners of the far wall. Tap **Photo** to freeze the frame, then **Corners**
+to refine the fit. Compare both finishes with the original, change intensity
+and share the composite JPEG. AI studio receives the original photo locally.
+Only starting generation uploads it.
+
+The overlay covers three walls, the floor and the ceiling. It is aligned
+to the screen, so realign it after moving. It does not detect openings or
+occlude furniture. For spatial tracking use the native option below.
 
 ### Live camera
 

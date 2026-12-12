@@ -34,6 +34,7 @@ jobs:
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-room.mjs
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-local-account.mjs
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-live.mjs
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-lens.mjs
       - run: npm run export
 
   android-development:

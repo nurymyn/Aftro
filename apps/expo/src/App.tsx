@@ -16,6 +16,7 @@ import { loadLocalAccount } from './localAccount';
 import { claimLegacyRoom, restoreRoom, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen } from './MeasureScreen';
 import { sampleRoom, type Finish, type Room } from './room';
+import { RoomLens, lensCopy } from './RoomLens';
 import { RoomCompare } from './RoomCompare';
 import { RoomScreen } from './RoomScreen';
 import { SearchScreen } from './SearchScreen';
@@ -24,7 +25,7 @@ import type { RenderSource } from './studioClient';
 import { studioCopy } from './studioCopy';
 import { ActionRow, Brand, Button, LanguagePicker, Status, colors, layout, roomImages } from './ui';
 
-type Page = 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile' | 'search' | 'admin' | 'studio' | 'catalog';
+type Page = 'lens' | 'home' | 'scan' | 'camera' | 'result' | 'tour' | 'profile' | 'search' | 'admin' | 'studio' | 'catalog';
 const homeTabs = ['home', 'scan', 'search', 'profile'] as const;
 const languageKey = 'aftro.language';
 
@@ -34,7 +35,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
 }) {
   const text = copy[language];
   const [page, setPage] = useState<Page>('home');
-  const [catalogRoom, setCatalogRoom] = useState<string | null>(null);
+  const [studioPhoto, setStudioPhoto] = useState<string>();
   const studio = studioCopy[language];
   const [studioSource, setStudioSource] = useState<RenderSource>('photo');
   const [mode, setMode] = useState<'camera' | 'manual'>('camera');
@@ -115,20 +116,16 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
     }
   }
 
-  function openStudio(source: RenderSource) {
+  function openStudio(source: RenderSource, photo?: string) {
+    setStudioPhoto(photo);
     setStudioSource(source);
     setPage('studio');
   }
 
-  function openCatalog(slug: string | null) {
-    setCatalogRoom(slug);
-    setPage('catalog');
-  }
-
-  const focused = page === 'camera' || page === 'tour' || page === 'admin' || page === 'studio' || page === 'catalog';
-  const backPage = { camera: 'scan', admin: 'profile', tour: 'result', studio: 'home', catalog: 'home' } as const;
+  const focused = page === 'lens' || page === 'camera' || page === 'tour' || page === 'admin' || page === 'studio' || page === 'catalog';
+  const backPage = { lens: 'home', camera: 'scan', admin: 'profile', tour: 'result', studio: 'home', catalog: 'home' } as const;
   const catalog = catalogCopy[language];
-  const focusedTitles = { camera: text.scan, admin: text.adminRole, tour: text.tour, studio: studio.title, catalog: catalog.title };
+  const focusedTitles = { lens: lensCopy[language].title, camera: text.scan, admin: text.adminRole, tour: text.tour, studio: studio.title, catalog: catalog.title };
   const name = online?.name ?? account.identifier.split('@')[0];
   const roleName = online?.role === 'admin' ? text.adminRole : text.userRole;
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
@@ -148,10 +145,10 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
           <Text accessibilityRole="header" style={styles.heroTitle}>{text.hero}</Text>
           <Text style={layout.body}>{text.heroNote}</Text>
         </View>
+        <Button label={lensCopy[language].title} arrow onPress={() => setPage('lens')} />
         <ActionRow label={studio.photo} detail={studio.photoEntry} onPress={() => openStudio('photo')} />
         <ActionRow label={studio.plan} detail={studio.planEntry} onPress={() => openStudio('plan')} />
-        <ActionRow label={catalog.title} detail={catalog.intro} onPress={() => openCatalog(null)} />
-        <ActionRow label={catalog.demo} onPress={() => openCatalog('demo-apartment')} />
+        <ActionRow label={catalog.title} detail={catalog.intro} onPress={() => setPage('catalog')} />
         <RoomCompare text={text} />
         <Button label={text.scanRoom} secondary onPress={() => beginMeasure()} />
         {lastRoom && <ActionRow label={text.recent} detail={roomDetail}
@@ -161,8 +158,10 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
           image={<Image accessible={false} source={roomImages.light} style={styles.thumb} />} />
         <LiveCameraPanel text={text} finish={liveFinish} onFinish={setLiveFinish} />
       </ScrollView>}
-      {page === 'studio' && <StudioScreen source={studioSource} language={language} online={online} />}
-      {page === 'catalog' && <CatalogScreen language={language} initialSlug={catalogRoom} />}
+      {page === 'lens' && <RoomLens language={language} finish={liveFinish} onFinish={setLiveFinish}
+        onStudio={uri => openStudio('photo', uri)} />}
+      {page === 'studio' && <StudioScreen initialPhoto={studioPhoto} source={studioSource} language={language} online={online} />}
+      {page === 'catalog' && <CatalogScreen language={language} />}
       {page === 'search' && <SearchScreen lastRoom={lastRoom} language={language} text={text}
         onSaved={(stored) => openRoom(stored, false, stored.id)} onSample={openSample} />}
       {page === 'scan' && <MeasureScreen

@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nurymyn/Aftro/feat/live-camera/apps/expo/assets/icon.png" width="82" alt="Логотип Aftro">
+  <img src="https://raw.githubusercontent.com/nurymyn/Aftro/feat/expo-room-render/apps/expo/assets/icon.png" width="82" alt="Логотип Aftro">
 </p>
 <h1 align="center">Aftro</h1>
 <p align="center">
   <a href="#русский">Русский</a> · <a href="#english">English</a> ·
-  <a href="https://github.com/nurymyn/Aftro/tree/feat/live-camera">Мобильное приложение / Mobile app</a>
+  <a href="https://github.com/nurymyn/Aftro/tree/feat/expo-room-render">Мобильное приложение / Mobile app</a>
 </p>
 
 ## Русский
@@ -20,16 +20,16 @@ Aftro помогает увидеть, как будет выглядеть кв
 
 | Технология | Для чего используется | Код |
 | --- | --- | --- |
-| TypeScript, React Native, Expo | Мобильные экраны, навигация и взаимодействие с камерой | [apps/expo](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/expo) |
-| Python, FastAPI | Регистрация, сессии, проверка ролей и расчёт материалов | [services/api](https://github.com/nurymyn/Aftro/tree/feat/live-camera/services/api) |
-| PostgreSQL, SQL | Пользователи, роли, сессии и комнаты | [database](https://github.com/nurymyn/Aftro/tree/feat/live-camera/database) |
-| Kotlin, ARCore, OpenGL ES | Сканирование и Live Camera на Android | [Android-модуль](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/expo/modules/room-scan/android) |
-| Swift, ARKit, RoomPlan, SceneKit | Live Camera и сканирование на iPhone с LiDAR | [iOS-модуль](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/expo/modules/room-scan/ios) |
-| JavaScript, WebGL, WebXR | 3D-рендер и браузерный VR-прототип | [apps/web-preview](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/web-preview) |
+| TypeScript, React Native, Expo | Мобильные экраны, навигация и взаимодействие с камерой | [apps/expo](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/expo) |
+| Python, FastAPI | Регистрация, сессии, проверка ролей и расчёт материалов | [services/api](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/services/api) |
+| PostgreSQL, SQL | Пользователи, роли, сессии и комнаты | [database](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/database) |
+| Kotlin, ARCore, OpenGL ES | Сканирование и Live Camera на Android | [Android-модуль](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/expo/modules/room-scan/android) |
+| Swift, ARKit, RoomPlan, SceneKit | Live Camera и сканирование на iPhone с LiDAR | [iOS-модуль](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/expo/modules/room-scan/ios) |
+| JavaScript, WebGL, WebXR | 3D-рендер и браузерный VR-прототип | [apps/web-preview](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/web-preview) |
 
 ### Запуск на Windows
 
-Открой [ветку feat/live-camera](https://github.com/nurymyn/Aftro/tree/feat/live-camera) и скачай её через **Code → Download ZIP**. Запусти локальную службу PostgreSQL. В корне распакованного проекта открой PowerShell.
+Открой [ветку feat/expo-room-render](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render) и скачай её через **Code → Download ZIP**. Запусти локальную службу PostgreSQL. В корне распакованного проекта открой PowerShell.
 
 ```powershell
 python -m pip install -r services/api/requirements.txt
@@ -44,7 +44,7 @@ npm.cmd install
 npm.cmd start
 ```
 
-Подключи телефон и компьютер к одной сети Wi-Fi и открой QR-код. Для автоматического сканирования и Live Camera установи development build и запусти Metro через `npm.cmd run start:dev`. [Инструкция для Android и iOS](https://github.com/nurymyn/Aftro/blob/feat/live-camera/apps/expo/README.md)
+Подключи телефон и компьютер к одной сети Wi-Fi и открой QR-код. В Expo Go открой **Комната через камеру** и совмести четыре точки с углами дальней стены. Для автоматического сканирования и Live Camera установи development build и запусти Metro через `npm.cmd run start:dev`. [Инструкция для Android и iOS](https://github.com/nurymyn/Aftro/blob/feat/expo-room-render/apps/expo/README.md)
 
 На компьютере доступны [веб-прототип](http://127.0.0.1:8000/preview/), [VR-демо](http://127.0.0.1:8000/preview/vr.html) и [документация API](http://127.0.0.1:8000/docs).
 
@@ -62,7 +62,7 @@ UPDATE public.aftro_accounts SET role = 'admin'
 WHERE identifier = 'admin@example.test';
 ```
 
-В браузере можно посмотреть [соответствие практическим работам №2–4](https://github.com/nurymyn/Aftro/blob/feat/live-camera/docs/practical-work.md), [архитектуру](https://github.com/nurymyn/Aftro/blob/feat/live-camera/docs/architecture.md) и [историю изменений](https://github.com/nurymyn/Aftro/commits/feat/live-camera/).
+В браузере можно посмотреть [соответствие практическим работам №2–4](https://github.com/nurymyn/Aftro/blob/feat/expo-room-render/docs/practical-work.md), [архитектуру](https://github.com/nurymyn/Aftro/blob/feat/expo-room-render/docs/architecture.md) и [историю изменений](https://github.com/nurymyn/Aftro/commits/feat/expo-room-render/).
 
 ---
 
@@ -79,16 +79,16 @@ Aftro lets you see how an unfinished apartment could look after renovation. Scan
 
 | Technology | Responsibility | Source |
 | --- | --- | --- |
-| TypeScript, React Native, Expo | Mobile screens, navigation, and camera controls | [apps/expo](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/expo) |
-| Python, FastAPI | Registration, sessions, role checks, and material estimates | [services/api](https://github.com/nurymyn/Aftro/tree/feat/live-camera/services/api) |
-| PostgreSQL, SQL | Accounts, roles, sessions, and saved rooms | [database](https://github.com/nurymyn/Aftro/tree/feat/live-camera/database) |
-| Kotlin, ARCore, OpenGL ES | Android scanning and Live Camera | [Android module](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/expo/modules/room-scan/android) |
-| Swift, ARKit, RoomPlan, SceneKit | iPhone Live Camera and LiDAR room scanning | [iOS module](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/expo/modules/room-scan/ios) |
-| JavaScript, WebGL, WebXR | 3D rendering and browser VR prototype | [apps/web-preview](https://github.com/nurymyn/Aftro/tree/feat/live-camera/apps/web-preview) |
+| TypeScript, React Native, Expo | Mobile screens, navigation, and camera controls | [apps/expo](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/expo) |
+| Python, FastAPI | Registration, sessions, role checks, and material estimates | [services/api](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/services/api) |
+| PostgreSQL, SQL | Accounts, roles, sessions, and saved rooms | [database](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/database) |
+| Kotlin, ARCore, OpenGL ES | Android scanning and Live Camera | [Android module](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/expo/modules/room-scan/android) |
+| Swift, ARKit, RoomPlan, SceneKit | iPhone Live Camera and LiDAR room scanning | [iOS module](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/expo/modules/room-scan/ios) |
+| JavaScript, WebGL, WebXR | 3D rendering and browser VR prototype | [apps/web-preview](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render/apps/web-preview) |
 
 ### Run on Windows
 
-Open [feat/live-camera](https://github.com/nurymyn/Aftro/tree/feat/live-camera) and choose **Code → Download ZIP**. Start your local PostgreSQL service and open PowerShell in the extracted project root.
+Open [feat/expo-room-render](https://github.com/nurymyn/Aftro/tree/feat/expo-room-render) and choose **Code → Download ZIP**. Start your local PostgreSQL service and open PowerShell in the extracted project root.
 
 ```powershell
 python -m pip install -r services/api/requirements.txt
@@ -103,7 +103,7 @@ npm.cmd install
 npm.cmd start
 ```
 
-Keep your phone and computer on the same Wi-Fi network and open the terminal QR code. Automatic scanning and Live Camera require a development build and `npm.cmd run start:dev`. [Android and iOS guide](https://github.com/nurymyn/Aftro/blob/feat/live-camera/apps/expo/README.md)
+Keep your phone and computer on the same Wi-Fi network and open the terminal QR code. In Expo Go, open **Room camera** and drag the four dots to the far wall corners. Automatic scanning and Live Camera require a development build and `npm.cmd run start:dev`. [Android and iOS guide](https://github.com/nurymyn/Aftro/blob/feat/expo-room-render/apps/expo/README.md)
 
 On your computer, open the [web prototype](http://127.0.0.1:8000/preview/), [VR demo](http://127.0.0.1:8000/preview/vr.html), or [API docs](http://127.0.0.1:8000/docs).
 
@@ -111,4 +111,4 @@ On your computer, open the [web prototype](http://127.0.0.1:8000/preview/), [VR 
 
 Inspect `public.aftro_accounts` and `public.aftro_rooms` in pgAdmin or SQL Shell. Register the first administrator and assign their role directly in PostgreSQL using the SQL example in the Russian section. They must then sign in again.
 
-See [practical work #2–4](https://github.com/nurymyn/Aftro/blob/feat/live-camera/docs/practical-work.md) for the demo and test cases, [architecture](https://github.com/nurymyn/Aftro/blob/feat/live-camera/docs/architecture.md) for the data flow, and [contributing](CONTRIBUTING.md) for the review workflow.
+See [practical work #2–4](https://github.com/nurymyn/Aftro/blob/feat/expo-room-render/docs/practical-work.md) for the demo and test cases, [architecture](https://github.com/nurymyn/Aftro/blob/feat/expo-room-render/docs/architecture.md) for the data flow, and [contributing](CONTRIBUTING.md) for the review workflow.
