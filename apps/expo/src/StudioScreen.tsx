@@ -1,10 +1,11 @@
+import { Loading } from './Loading';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { OnlineSession } from './accountApi';
 import type { Language } from './copy';
 import { planViews, renderStyles, requestRender, StudioError, type PlanView, type RenderIssue,
@@ -32,6 +33,7 @@ export function StudioScreen({ source, language, online, initialPhoto }: {
   const [issue, setIssue] = useState<RenderIssue | null>(null);
   const operation = useRef<Operation | null>(null);
   const activeRender = useRef<AbortController | null>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const plan = source === 'plan';
   const renderKey = view + ':' + style;
   const result = renders[renderKey];
@@ -94,6 +96,7 @@ export function StudioScreen({ source, language, online, initialPhoto }: {
 
   async function generate() {
     if (!input || !online || !begin('render')) return;
+    scroll.current?.scrollTo({ y: 0, animated: false });
     const controller = new AbortController();
     activeRender.current = controller;
     try {
@@ -139,12 +142,16 @@ export function StudioScreen({ source, language, online, initialPhoto }: {
   }
 
   return (
-    <ScrollView contentContainerStyle={layout.scroll}>
+    <ScrollView ref={scroll} contentContainerStyle={layout.scroll}>
       <View style={styles.intro}>
         <Text accessibilityRole="header" style={layout.title}>{plan ? text.plan : text.photo}</Text>
         <Text style={layout.body}>{plan ? text.planHint : text.photoHint}</Text>
       </View>
-      {input && <View style={styles.media}>
+      {issue && <Status error>{text.errors[issue]}</Status>}
+      {busy === 'render' ? <View style={styles.media}>
+        <Loading shape="render" label={text.generating} />
+        <Status>{text.generating}</Status>
+      </View> : input && <View style={styles.media}>
         {result && <Switcher<'before' | 'after'> options={[{ id: 'before', name: text.before }, { id: 'after', name: text.after }]}
           value={shown} disabled={Boolean(busy)} onChange={setShown} />}
         {showingResult || input.preview ? <Image
@@ -178,11 +185,7 @@ export function StudioScreen({ source, language, online, initialPhoto }: {
             onPress={() => void generate()} />
         </>}
       </View>}
-      {(busy === 'render' || busy === 'pick') && <View style={layout.row}>
-        <ActivityIndicator color={colors.accent} />
-        <Status>{busy === 'render' ? text.generating : text.preparing}</Status>
-      </View>}
-      {issue && <Status error>{text.errors[issue]}</Status>}
+      {busy === 'pick' && <Loading shape="line" label={text.preparing} />}
     </ScrollView>
   );
 }

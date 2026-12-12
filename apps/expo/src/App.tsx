@@ -1,7 +1,8 @@
+import { Loading } from './Loading';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import type { OnlineSession } from './accountApi';
 import { accountClient } from './accountClient';
@@ -303,7 +304,8 @@ function Aftro() {
   return (
     <SafeAreaView style={layout.screen}>
       <StatusBar style="dark" />
-      {!ready ? <View style={styles.loading}><Brand /><ActivityIndicator color={colors.accent} /></View>
+      {!ready ? <ScrollView contentContainerStyle={layout.scroll}><Brand />
+        <Loading shape="account" label={copy[language].checkingAccount} /></ScrollView>
         : accountError ? <View style={layout.scroll}>
           <Status error>{copy[language].accountUnavailable}</Status>
           <Button label={copy[language].retry} onPress={() => setAttempt((current) => current + 1)} />
@@ -363,5 +365,4 @@ const styles = StyleSheet.create({
   bottomLeft: { bottom: 3, left: 2, borderBottomWidth: 1.6, borderLeftWidth: 1.6 },
   bottomRight: { bottom: 3, right: 2, borderBottomWidth: 1.6, borderRightWidth: 1.6 },
   scanLine: { width: 12, height: 1.5, backgroundColor: colors.ink, borderRadius: 1 },
-  loading: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 14 },
 });

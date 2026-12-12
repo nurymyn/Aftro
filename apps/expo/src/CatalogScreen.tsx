@@ -1,8 +1,9 @@
+import { Loading } from './Loading';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { accountOrigin } from './accountClient';
 import type { Language } from './copy';
-import { ActionRow, Button, Field, Status, Switcher, colors, layout } from './ui';
+import { ActionRow, Button, Field, Status, Switcher, layout } from './ui';
 
 type Summary = { slug: string; name: string; width_m: number; length_m: number; height_m: number };
 type Finish = { slug: string; name: string; wall_finish: string; floor_finish: string };
@@ -100,9 +101,7 @@ export function CatalogScreen({ language }: { language: Language }) {
 
   return <ScrollView key={slug ?? 'list'} contentContainerStyle={layout.scroll} keyboardShouldPersistTaps="handled">
     {slug && <Button label={text.back} secondary onPress={() => openRoom(null)} />}
-    {state === 'loading' && <View style={layout.panel}>
-      <ActivityIndicator color={colors.accent} /><Status>{text.loading}</Status>
-    </View>}
+    {state === 'loading' && <Loading key={slug ?? 'catalog'} shape={slug ? 'detail' : 'catalog'} label={text.loading} />}
     {(state === 'error' || state === 'missing') && <View style={layout.panel}>
       <Status error>{text[state]}</Status>
       {state === 'error' && <Button label={text.retry} onPress={() => setAttempt((value) => value + 1)} />}

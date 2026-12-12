@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Loading } from './Loading';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import preview from '../.generated/preview.json';
@@ -101,6 +102,7 @@ else window.ReactNativeWebView?.postMessage('no3d');
 export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailable, onSofaPress }: Appearance & {
   dimensions: Dimensions & Pick<Room, 'scan'>; text: AppCopy; full?: boolean; onUnavailable: () => void; onSofaPress: () => void;
 }) {
+  const [loading, setLoading] = useState(true);
   const browser = useRef<WebView<unknown>>(null);
   const initial = useRef({ finish, sofa });
   const { width, length, height } = dimensions;
@@ -118,7 +120,7 @@ export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailabl
     <View style={[styles.frame, full && styles.full]}>
       <WebView<unknown> ref={browser} source={source} originWhitelist={['*']}
         onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url.startsWith('data:text/html')}
-        onLoad={setAppearance} onError={onUnavailable}
+        onLoadStart={() => setLoading(true)} onLoad={() => { setAppearance(); setLoading(false); }} onError={onUnavailable}
         onMessage={({ nativeEvent }) => {
           if (nativeEvent.data === 'no3d') onUnavailable();
           if (nativeEvent.data === 'sofa') onSofaPress();
@@ -126,7 +128,8 @@ export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailabl
         scrollEnabled={false} bounces={false} setSupportMultipleWindows={false}
         mixedContentMode="never" allowFileAccess={false}
         style={styles.browser} />
-      {full && <View style={styles.steps}>
+      {loading && <Loading shape="frame" label={text.liveOpening} />}
+      {full && !loading && <View style={styles.steps}>
         <Button secondary label={text.stepBack} onPress={() => browser.current?.injectJavaScript('window.AftroRoom?.step(-1); true;')} />
         <Button secondary label={text.stepForward} onPress={() => browser.current?.injectJavaScript('window.AftroRoom?.step(1); true;')} />
       </View>}

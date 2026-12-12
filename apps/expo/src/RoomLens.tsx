@@ -1,8 +1,9 @@
+import { Loading } from './Loading';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as Sharing from 'expo-sharing';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { copy, type Language } from './copy';
 import { liveFinishes } from './liveCamera';
@@ -112,7 +113,7 @@ export function RoomLens({ language, finish, onFinish, onStudio }: {
     }
   }
 
-  if (!permission && !failure) return <ActivityIndicator />;
+  if (!permission && !failure) return <Loading shape="frame" label={text.liveOpening} />;
   if (!photo && !permission?.granted) {
     const blocked = permission?.canAskAgain === false;
     return <View style={styles.permission}>
@@ -153,7 +154,8 @@ export function RoomLens({ language, finish, onFinish, onStudio }: {
         {wall.map((p,i) => <View key={i} pointerEvents="none"
           style={[styles.dot,{ left:p.x*size.width-10, top:p.y*size.height-10 }]} />)}
       </View>}
-      {busy && <ActivityIndicator color="white" style={StyleSheet.absoluteFill} />}
+      {!failure && (photo ? !loaded : !ready) && <Loading shape="frame" label={text.liveOpening} />}
+      {busy && <View style={styles.progress}><Loading shape="line" label={photo ? text.liveShare : text.livePhoto} /></View>}
     </View>
     <ScrollView style={styles.dock} contentContainerStyle={styles.controls}>
       {failure ? <Status error>{text[failure]}</Status> : edit && <Text style={styles.hint}>{t.hint}</Text>}
@@ -187,6 +189,7 @@ export function RoomLens({ language, finish, onFinish, onStudio }: {
 
 const styles = StyleSheet.create({
   root: {flex:1},
+  progress: { position:'absolute', left:0, right:0, bottom:0 },
   viewport: {flex:1, overflow:'hidden', backgroundColor:colors.dark},
   permission: {padding:22, gap:16},
   dock: {flexGrow:0, height:248, maxHeight:'51%'},

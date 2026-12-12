@@ -1,3 +1,4 @@
+import { Loading } from './Loading';
 import { useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AccountApiError, type AccountApiIssue, type OnlineSession } from './accountApi';
@@ -175,7 +176,10 @@ export function AuthScreen({ account, language, onLanguage, onAuth, onOnlineAuth
             {codeSent && <Status>{text.codeSent}</Status>}
           </>}
           {error && <Status error>{text[error]}</Status>}
-          <Button label={busy ? text.checkingAccount : action} arrow disabled={busy} onPress={() => void submit()} />
+          <View>
+            <Button label={busy ? text.checkingAccount : action} arrow disabled={busy} onPress={() => void submit()} />
+            {busy && <View style={styles.progress}><Loading shape="line" label={text.checkingAccount} /></View>}
+          </View>
         </View>
         <LanguagePicker language={language} onChange={onLanguage} />
       </ScrollView>
@@ -184,6 +188,7 @@ export function AuthScreen({ account, language, onLanguage, onAuth, onOnlineAuth
 }
 
 const styles = StyleSheet.create({
+  progress: { position: 'absolute', left: 15, right: 15, bottom: 0 },
   intro: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   tile: { width: '25%', maxWidth: 108, aspectRatio: 0.8, borderRadius: 16, backgroundColor: colors.accentSoft },
   heading: { flex: 1, gap: 6 },
