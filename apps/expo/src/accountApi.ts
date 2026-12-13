@@ -13,9 +13,12 @@ export type AdminUser = Profile & { room: (Dimensions & Pick<Room, 'finish'>) | 
 export class AccountApiError extends Error {
   readonly issue: AccountApiIssue;
 
-  constructor(issue: AccountApiIssue) {
+  readonly status?: number;
+
+  constructor(issue: AccountApiIssue, status?: number) {
     super(issue);
     this.issue = issue;
+    this.status = status;
   }
 }
 
@@ -83,7 +86,7 @@ export function createAccountApi(origin: string | null) {
       if (!response.ok) {
         const detail = typeof payload?.detail === 'string' ? payload.detail : '';
         const issue = Object.prototype.hasOwnProperty.call(responseIssues, detail) ? responseIssues[detail] : undefined;
-        throw new AccountApiError(issue ?? 'apiUnavailable');
+        throw new AccountApiError(issue ?? 'apiUnavailable', response.status);
       }
       return payload;
     } catch (error) {

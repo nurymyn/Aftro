@@ -3,9 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { copy, type Language } from './copy';
 import { fitsSofa, parseMeasurement, type Room } from './room';
+import { cornerRoom, type CornerRoom } from './cornerRoom';
 import { roomScanner } from './roomScanner';
 import { scanLayout } from './scanLayout';
 import { Button, Field, Status, Switcher, colors, layout } from './ui';
+
+export type PlanStatus = 'cornerSaved' | 'saved' | 'roomSyncedError' | 'saveError' | 'cornerRejected';
 
 export function MeasureScreen({
   language,
@@ -14,6 +17,7 @@ export function MeasureScreen({
   onMode,
   onCamera,
   onResult,
+  onSavePlan,
 }: {
   language: Language;
   initial: Room | null;
@@ -21,6 +25,7 @@ export function MeasureScreen({
   onMode: (mode: 'camera' | 'manual') => void;
   onCamera: (phoneHeight: number, ceilingHeight: number) => void;
   onResult: (room: Room) => void;
+  onSavePlan: (plan: CornerRoom) => Promise<PlanStatus>;
 }) {
   const text = copy[language];
   const [width, setWidth] = useState(initial ? String(initial.width) : '');
@@ -33,6 +38,9 @@ export function MeasureScreen({
   const [scanError, setScanError] = useState<
     'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | 'invalidSize' | null
   >(null);
+  const [plan, setPlan] = useState<CornerRoom | null>(null);
+  const [planStatus, setPlanStatus] = useState<PlanStatus | 'invalidSize' | null>(null);
+  const [saving, setSaving] = useState(false);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -50,7 +58,7 @@ export function MeasureScreen({
     };
   }, []);
 
-  async function scanRoom() {
+  async function scanRoom(corners = false) {
     if (!roomScanner || !supported || scanning) return;
     const fallbackHeight = parseMeasurement(height, 1.8, 6);
     if (Platform.OS === 'android' && fallbackHeight === null) {
@@ -70,7 +78,20 @@ export function MeasureScreen({
       const scanStartedAt = __DEV__ ? performance.now() : undefined;
       let result: unknown;
       try {
-        result = await roomScanner.startScan({
+        result = await roomScanner.startScan(corners ? {
+          mode: 'corners',
+          findFloor: text.cornerFind,
+          corner: text.cornerNext,
+          miss: text.cornerMiss,
+          lost: text.cornerLost,
+          stopped: text.cornerStopped,
+          invalidEdge: text.cornerInvalid,
+          invalidPlan: text.cornerInvalidPlan,
+          limit: text.cornerLimit,
+          cancel: text.autoScanCancel,
+          undo: text.cornerUndo,
+          finish: text.cornerClose,
+        } : {
           hint: text.autoScanHint,
           cancel: text.autoScanCancel,
           finish: text.autoScanFinish,
@@ -83,6 +104,15 @@ export function MeasureScreen({
       }
       if (result == null || !mounted.current) return;
       const data: unknown = typeof result === 'string' ? JSON.parse(result) : result;
+      if (corners) {
+        const resultPlan = cornerRoom(data, fallbackHeight ?? Number.NaN, initial?.finish ?? 'warm');
+        if (!resultPlan) setScanError('autoScanIncomplete');
+        else {
+          setPlanStatus(null);
+          setPlan(resultPlan);
+        }
+        return;
+      }
       const layoutStartedAt = __DEV__ ? performance.now() : undefined;
       const measured = scanLayout(data, fallbackHeight ?? Number.NaN);
       if (__DEV__ && layoutStartedAt !== undefined) {
@@ -103,6 +133,25 @@ export function MeasureScreen({
       if (mounted.current) setScanError('autoScanFailed');
     } finally {
       if (mounted.current) setScanning(false);
+    }
+  }
+
+  async function savePlan() {
+    if (!plan || saving) return;
+    const ceiling = parseMeasurement(height, 1.8, 6);
+    if (ceiling === null) {
+      setPlanStatus('invalidSize');
+      return;
+    }
+    setSaving(true);
+    setPlanStatus(null);
+    try {
+      const status = await onSavePlan({ ...plan, height: ceiling });
+      if (mounted.current) setPlanStatus(status);
+    } catch {
+      if (mounted.current) setPlanStatus('saveError');
+    } finally {
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -137,9 +186,25 @@ export function MeasureScreen({
       keyboardType="decimal-pad"
       value={height}
       maxLength={6}
-      onChangeText={setHeight}
+      editable={!saving}
+      onChangeText={(value) => { setHeight(value); setPlanStatus(null); }}
     />
   );
+  if (plan) {
+    const saved = planStatus === 'cornerSaved' || planStatus === 'saved';
+    return (
+      <ScrollView contentContainerStyle={layout.scroll} keyboardShouldPersistTaps="handled">
+        <Text accessibilityRole="header" style={layout.title}>{text.cornerReview}</Text>
+        <View style={layout.panel}>
+          <Text style={layout.label}>{plan.width} × {plan.length} {text.meters}</Text>
+          {heightField}
+        </View>
+        {planStatus && <Status error={!saved}>{text[planStatus]}</Status>}
+        <Button label={saving ? text.saving : text.save} disabled={saving || saved} onPress={() => void savePlan()} />
+        <Button label={text.return} disabled={saving} secondary onPress={() => setPlan(null)} />
+      </ScrollView>
+    );
+  }
   return (
     <KeyboardAvoidingView style={layout.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={layout.scroll} keyboardShouldPersistTaps="handled">
@@ -160,6 +225,9 @@ export function MeasureScreen({
               disabled={supported !== true || scanning}
               onPress={() => void scanRoom()}
             />
+            {scannerHeight && (
+              <Button label={text.cornerMode} secondary disabled={scanning} onPress={() => void scanRoom(true)} />
+            )}
             {scanError && <Status error>{text[scanError]}</Status>}
           </View>
         )}

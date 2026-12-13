@@ -4,6 +4,7 @@ import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import com.google.ar.core.Coordinates2d
+import com.google.ar.core.Frame
 import com.google.ar.core.Plane
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
@@ -17,6 +18,7 @@ import javax.microedition.khronos.opengles.GL10
 
 internal class RoomScanRenderer(
   private val rotation: () -> Int,
+  private val corners: CornerScan?,
   private val onWalls: (Int) -> Unit,
   private val onError: () -> Unit,
 ) : GLSurfaceView.Renderer {
@@ -36,6 +38,22 @@ internal class RoomScanRenderer(
   private var wallCount = -1
   private var lastCountTime = 0L
   private var failed = false
+  // Access only on the GL thread. A hit must use the displayed frame before the next update.
+  private var displayedFrame: Frame? = null
+
+  fun tap(x: Float, y: Float) {
+    val frame = displayedFrame ?: return
+    val active = session ?: return
+    corners?.update(active, frame, x to y)
+  }
+
+  fun undo() = corners?.undo()
+
+  fun pause() {
+    displayedFrame = null
+    corners?.pause()
+    session = null
+  }
 
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
     try {
@@ -82,6 +100,7 @@ internal class RoomScanRenderer(
   }
 
   override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+    displayedFrame = null
     this.width = width
     this.height = height
     displayedRotation = -1
@@ -102,6 +121,7 @@ internal class RoomScanRenderer(
         active.setDisplayGeometry(currentRotation, width, height)
         displayedRotation = currentRotation
       }
+      displayedFrame = null
       val frame = active.update()
       if (frame.timestamp == 0L) return
       if (!uvReady || frame.hasDisplayGeometryChanged()) {
@@ -121,6 +141,11 @@ internal class RoomScanRenderer(
       glEnableVertexAttribArray(position)
       glEnableVertexAttribArray(texCoord)
       glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+      if (corners != null) {
+        corners.update(active, frame, null)
+        displayedFrame = frame
+        return
+      }
       if (frame.camera.trackingState == TrackingState.TRACKING) origin = frame.camera.pose.translation
       if (frame.timestamp - lastCountTime >= 350_000_000) {
         lastCountTime = frame.timestamp
@@ -133,6 +158,7 @@ internal class RoomScanRenderer(
   }
 
   fun scan(): JSONObject? {
+    if (corners != null) return corners.finish()
     val active = session ?: return null
     val camera = origin ?: return null
     val planes = planes(active)

@@ -1,6 +1,9 @@
 import { requireOptionalNativeModule } from 'expo';
 
-type Labels = { hint: string; cancel: string; finish: string; walls: string };
+type Labels = { hint: string; cancel: string; finish: string; walls: string } | {
+  mode: 'corners'; findFloor: string; corner: string; miss: string; lost: string; stopped: string;
+  invalidEdge: string; invalidPlan: string; limit: string; cancel: string; undo: string; finish: string;
+};
 
 export const roomScanner = requireOptionalNativeModule<{
   isSupported(): Promise<boolean>;

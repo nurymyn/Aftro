@@ -9,6 +9,8 @@ import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.GestureDetector
 import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -26,6 +28,7 @@ class RoomScanActivity : Activity() {
   private lateinit var renderer: RoomScanRenderer
   private lateinit var status: TextView
   private lateinit var finishScan: Button
+  private val byCorners by lazy { intent.getStringExtra("mode") == "corners" }
   private var session: Session? = null
   private var running = false
   private var installRequested = false
@@ -34,7 +37,10 @@ class RoomScanActivity : Activity() {
     super.onCreate(state)
     val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
     status = TextView(this).apply {
-      text = label("hint", "Move the camera slowly along all four walls.")
+      if (byCorners) {
+        text = label("findFloor", "Find the floor")
+        setLines(3)
+      } else text = label("hint", "Move the camera slowly along all four walls.")
       setTextColor(Color.WHITE)
       textSize = 16f
       gravity = Gravity.CENTER
@@ -45,6 +51,12 @@ class RoomScanActivity : Activity() {
       text = label("cancel", "Cancel")
       setOnClickListener { finish() }
     }
+    val undo = Button(this).apply {
+      text = label("undo", "Undo point")
+      isEnabled = false
+      setOnClickListener { camera.queueEvent { renderer.undo() } }
+    }
+    var cornerCount = 0
     finishScan = Button(this).apply {
       text = label("finish", "Use scan")
       isEnabled = false
@@ -55,7 +67,8 @@ class RoomScanActivity : Activity() {
             val scan = renderer.scan()
             runOnUiThread {
               if (scan == null) {
-                status.text = label("hint", "Move the camera slowly along all four walls.")
+                if (byCorners) isEnabled = cornerCount >= 3
+                else status.text = label("hint", "Move the camera slowly along all four walls.")
               } else if (!isFinishing) {
                 setResult(RESULT_OK, Intent().putExtra("scan", scan.toString()))
                 finish()
@@ -73,6 +86,17 @@ class RoomScanActivity : Activity() {
     }
     renderer = RoomScanRenderer(
       rotation = { camera.display?.rotation ?: 0 },
+      corners = if (!byCorners) null else CornerScan { state ->
+        runOnUiThread {
+          if (!isFinishing) {
+            status.text = label(state.hint, state.hint).replace("{n}", (state.count + 1).toString()) +
+              " · " + state.count + "/32"
+            cornerCount = state.count
+            undo.isEnabled = state.count > 0
+            finishScan.isEnabled = state.count >= 3
+          }
+        }
+      },
       onWalls = { count -> runOnUiThread {
         if (!isFinishing) {
           status.text = label("walls", "Wall surfaces detected") + " · " + count
@@ -82,8 +106,22 @@ class RoomScanActivity : Activity() {
       onError = { runOnUiThread { fail() } },
     )
     camera.setRenderer(renderer)
+    if (byCorners) {
+      val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+          val x = e.x
+          val y = e.y
+          camera.queueEvent { renderer.tap(x, y) }
+          camera.performClick()
+          return true
+        }
+      })
+      camera.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
+    }
     val actions = LinearLayout(this).apply {
       addView(cancel, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+      if (byCorners) addView(undo, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       addView(finishScan, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
     layout.addView(status, MATCH_PARENT, WRAP_CONTENT)
@@ -113,7 +151,10 @@ class RoomScanActivity : Activity() {
           return
         }
         session = Session(this).also { ar ->
-          ar.configure(ar.config.apply { planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL })
+          ar.configure(ar.config.apply {
+            planeFindingMode = if (byCorners) Config.PlaneFindingMode.HORIZONTAL
+              else Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+          })
         }
       }
       val active = checkNotNull(session)
@@ -129,7 +170,7 @@ class RoomScanActivity : Activity() {
   override fun onPause() {
     if (running) {
       camera.onPause()
-      renderer.session = null
+      renderer.pause()
       session?.pause()
       running = false
     }

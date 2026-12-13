@@ -3,7 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
-import type { OnlineSession } from './accountApi';
+import { AccountApiError, type OnlineSession } from './accountApi';
 import { accountClient } from './accountClient';
 import { AdminScreen } from './AdminScreen';
 import { AuthScreen } from './AuthScreen';
@@ -13,7 +13,7 @@ import type { AccountIdentity, LocalAccount } from './credentials';
 import { LiveCameraPanel } from './LiveCameraPanel';
 import { loadLocalAccount } from './localAccount';
 import { claimLegacyRoom, restoreRoom, roomFromSnapshot, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
-import { MeasureScreen } from './MeasureScreen';
+import { MeasureScreen, type PlanStatus } from './MeasureScreen';
 import { sampleRoom, type Finish, type Room } from './room';
 import { RoomCompare } from './RoomCompare';
 import { RoomScreen } from './RoomScreen';
@@ -77,24 +77,28 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
     setPage('scan');
   }
 
+  async function savePlan(plan: Room): Promise<PlanStatus> {
+    const stored = await saveLocalRoom(account, plan, roomId);
+    setLastRoom(stored);
+    setRoomId(stored.id);
+    if (!online) return 'saved';
+    try {
+      await accountClient.saveRoom(online.accessToken, stored);
+      return 'cornerSaved';
+    } catch (error) {
+      return error instanceof AccountApiError && error.status === 422 ? 'cornerRejected' : 'roomSyncedError';
+    }
+  }
+
   async function save() {
     if (!room || sample || saving) return;
     setSaving(true);
     setSaveError(false);
     setSyncError(false);
     try {
-      const stored = await saveLocalRoom(account, room, roomId);
-      setLastRoom(stored);
-      setRoomId(stored.id);
-      if (online) {
-        try {
-          await accountClient.saveRoom(online.accessToken, stored);
-        } catch {
-          setSyncError(true);
-          return;
-        }
-      }
-      setSavedRoom(room);
+      const result = await savePlan(room);
+      if (result === 'roomSyncedError' || result === 'cornerRejected') setSyncError(true);
+      else setSavedRoom(room);
     } catch {
       setSaveError(true);
     } finally {
@@ -171,6 +175,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       {page === 'scan' && <MeasureScreen
         language={language} initial={draft} mode={mode} onMode={setMode}
         onCamera={(phoneHeight, height) => { setCalibration({ phoneHeight, height }); setPage('camera'); }}
+        onSavePlan={savePlan}
         onResult={(result) => openRoom(result, false, draft ? roomId : null)} />}
       {page === 'camera' && <CameraScreen language={language} {...calibration}
         onRoom={(dimensions) => openRoom({ ...dimensions, source: 'camera', finish: 'warm' })}
