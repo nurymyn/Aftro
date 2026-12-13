@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { copy, type Language } from './copy';
 import { fitsSofa, parseMeasurement, type Room } from './room';
-import { cornerRoom, type CornerRoom } from './cornerRoom';
+import { PlanOpenings } from './PlanOpenings';
+import { cornerRoom, openingDrafts, planOpening, storedCornerRoom,
+  type CornerRoom, type OpeningDraft } from './cornerRoom';
 import { roomScanner } from './roomScanner';
 import { scanLayout } from './scanLayout';
 import { Button, Field, Status, Switcher, colors, layout } from './ui';
@@ -18,6 +20,7 @@ export function MeasureScreen({
   onCamera,
   onResult,
   onSavePlan,
+  saving,
 }: {
   language: Language;
   initial: Room | null;
@@ -25,6 +28,7 @@ export function MeasureScreen({
   onMode: (mode: 'camera' | 'manual') => void;
   onCamera: (phoneHeight: number, ceilingHeight: number) => void;
   onResult: (room: Room) => void;
+  saving: boolean;
   onSavePlan: (plan: CornerRoom) => Promise<PlanStatus>;
 }) {
   const text = copy[language];
@@ -38,9 +42,11 @@ export function MeasureScreen({
   const [scanError, setScanError] = useState<
     'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | 'invalidSize' | null
   >(null);
-  const [plan, setPlan] = useState<CornerRoom | null>(null);
+  const [plan, setPlan] = useState<CornerRoom | null>(() =>
+    Platform.OS === 'android' ? storedCornerRoom(initial) : null);
+  const [openings, setOpenings] = useState<OpeningDraft[]>(() => openingDrafts(plan));
+  const [invalidOpening, setInvalidOpening] = useState<number | null>(null);
   const [planStatus, setPlanStatus] = useState<PlanStatus | 'invalidSize' | null>(null);
-  const [saving, setSaving] = useState(false);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -109,6 +115,8 @@ export function MeasureScreen({
         if (!resultPlan) setScanError('autoScanIncomplete');
         else {
           setPlanStatus(null);
+          setOpenings([]);
+          setInvalidOpening(null);
           setPlan(resultPlan);
         }
         return;
@@ -138,20 +146,31 @@ export function MeasureScreen({
 
   async function savePlan() {
     if (!plan || saving) return;
+    setInvalidOpening(null);
+    setPlanStatus(null);
     const ceiling = parseMeasurement(height, 1.8, 6);
     if (ceiling === null) {
       setPlanStatus('invalidSize');
       return;
     }
-    setSaving(true);
-    setPlanStatus(null);
+    const outline = plan.scan.layout.outline;
+    const measured = [];
+    for (const [index, draft] of openings.entries()) {
+      const opening = planOpening(draft, outline, ceiling);
+      if (!opening) {
+        setInvalidOpening(index + 1);
+        return;
+      }
+      measured.push(opening);
+    }
     try {
-      const status = await onSavePlan({ ...plan, height: ceiling });
+      const status = await onSavePlan({
+        ...plan, height: ceiling,
+        scan: { ...plan.scan, layout: { outline, openings: measured } },
+      });
       if (mounted.current) setPlanStatus(status);
     } catch {
       if (mounted.current) setPlanStatus('saveError');
-    } finally {
-      if (mounted.current) setSaving(false);
     }
   }
 
@@ -187,7 +206,7 @@ export function MeasureScreen({
       value={height}
       maxLength={6}
       editable={!saving}
-      onChangeText={(value) => { setHeight(value); setPlanStatus(null); }}
+      onChangeText={(value) => { setHeight(value); setPlanStatus(null); setInvalidOpening(null); }}
     />
   );
   if (plan) {
@@ -199,6 +218,18 @@ export function MeasureScreen({
           <Text style={layout.label}>{plan.width} × {plan.length} {text.meters}</Text>
           {heightField}
         </View>
+        <View pointerEvents={saving ? 'none' : 'auto'}>
+          <PlanOpenings text={text} outline={plan.scan.layout.outline} drafts={openings}
+            onChange={(values) => {
+              if (saving) return;
+              setOpenings(values);
+              setPlanStatus(null);
+              setInvalidOpening(null);
+            }} />
+        </View>
+        {invalidOpening !== null && (
+          <Status error>{text.planInvalid.replace('{n}', String(invalidOpening))}</Status>
+        )}
         {planStatus && <Status error={!saved}>{text[planStatus]}</Status>}
         <Button label={saving ? text.saving : text.save} disabled={saving || saved} onPress={() => void savePlan()} />
         <Button label={text.return} disabled={saving} secondary onPress={() => setPlan(null)} />
@@ -226,7 +257,10 @@ export function MeasureScreen({
               onPress={() => void scanRoom()}
             />
             {scannerHeight && (
-              <Button label={text.cornerMode} secondary disabled={scanning} onPress={() => void scanRoom(true)} />
+              <>
+                <Text style={layout.body}>{text.cornerHelp}</Text>
+                <Button label={text.cornerMode} secondary disabled={scanning} onPress={() => void scanRoom(true)} />
+              </>
             )}
             {scanError && <Status error>{text[scanError]}</Status>}
           </View>

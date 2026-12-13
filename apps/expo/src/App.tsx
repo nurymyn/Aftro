@@ -78,6 +78,15 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
   }
 
   async function savePlan(plan: Room): Promise<PlanStatus> {
+    setSaving(true);
+    try {
+      return await persistRoom(plan);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function persistRoom(plan: Room): Promise<PlanStatus> {
     const stored = await saveLocalRoom(account, plan, roomId);
     setLastRoom(stored);
     setRoomId(stored.id);
@@ -96,7 +105,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
     setSaveError(false);
     setSyncError(false);
     try {
-      const result = await savePlan(room);
+      const result = await persistRoom(room);
       if (result === 'roomSyncedError' || result === 'cornerRejected') setSyncError(true);
       else setSavedRoom(room);
     } catch {
@@ -175,7 +184,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       {page === 'scan' && <MeasureScreen
         language={language} initial={draft} mode={mode} onMode={setMode}
         onCamera={(phoneHeight, height) => { setCalibration({ phoneHeight, height }); setPage('camera'); }}
-        onSavePlan={savePlan}
+        saving={saving} onSavePlan={savePlan}
         onResult={(result) => openRoom(result, false, draft ? roomId : null)} />}
       {page === 'camera' && <CameraScreen language={language} {...calibration}
         onRoom={(dimensions) => openRoom({ ...dimensions, source: 'camera', finish: 'warm' })}
