@@ -24,7 +24,8 @@ function distance(a: Point, b: Point) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
-type Edge = { start: Point; end: Point };
+type Edge = { index: number; start: Point; end: Point; neighbors: Map<Edge, Corner> };
+type Corner = { edge: Edge; point: Point; gap: number };
 
 // Each inferred corner must be near both observed endpoints. Never fill across an unobserved wall.
 function nearCorner(a: Edge, b: Edge): Point | null {
@@ -38,55 +39,54 @@ function nearCorner(a: Edge, b: Edge): Point | null {
 }
 
 function closedOutline(walls: Wall[], origin?: Point) {
-  const edges = walls.map(({ x1, z1, x2, z2 }) => [
-    { start: { x: x1, z: z1 }, end: { x: x2, z: z2 } },
-    { start: { x: x2, z: z2 }, end: { x: x1, z: z1 } },
+  const edges = walls.flatMap(({ x1, z1, x2, z2 }, index): Edge[] => [
+    { index, start: { x: x1, z: z1 }, end: { x: x2, z: z2 }, neighbors: new Map() },
+    { index, start: { x: x2, z: z2 }, end: { x: x1, z: z1 }, neighbors: new Map() },
   ]);
+  // Keep the original wall and direction order so equally close corners still choose the same edge.
+  for (const current of edges) {
+    for (const edge of edges) {
+      if (edge.index === current.index) continue;
+      const point = nearCorner(current, edge);
+      if (point) current.neighbors.set(edge, { edge, point, gap: distance(current.end, edge.start) });
+    }
+  }
   let best: { outline: Point[]; direction: Point; walls: Wall[]; score: number } | null = null;
-  for (const [startIndex, directions] of edges.entries()) {
-    for (const first of directions) {
-      const visited = new Set([startIndex]);
-      let current = first;
-      const outline: Point[] = [];
-      while (visited.size <= edges.length) {
-        const closure = outline.length >= 2 ? nearCorner(current, first) : null;
-        let next: { edge: Edge; index: number; corner: Point } | null = null;
-        let gap = closure ? distance(current.end, first.start) : Infinity;
-        for (const [index, pair] of edges.entries()) {
-          if (visited.has(index)) continue;
-          for (const edge of pair) {
-            const distanceBetweenEnds = distance(current.end, edge.start);
-            if (distanceBetweenEnds >= gap) continue;
-            const corner = nearCorner(current, edge);
-            if (!corner) continue;
-            next = { edge, index, corner };
-            gap = distanceBetweenEnds;
-          }
-        }
-        if (next) {
-          outline.push(next.corner);
-          visited.add(next.index);
-          current = next.edge;
-        } else {
-          if (closure) outline.push(closure);
-          else outline.length = 0;
-          break;
-        }
+  for (const first of edges) {
+    const visited = new Set([first.index]);
+    let current = first;
+    const outline: Point[] = [];
+    while (visited.size <= walls.length) {
+      const closure = outline.length >= 2 ? current.neighbors.get(first) : undefined;
+      let next: Corner | undefined;
+      let gap = closure?.gap ?? Infinity;
+      for (const candidate of current.neighbors.values()) {
+        if (visited.has(candidate.edge.index) || candidate.gap >= gap) continue;
+        next = candidate;
+        gap = candidate.gap;
       }
-      if (outline.length < 3 || outline.length > 32) continue;
-      const valid = outline.every((a, index) => {
-        const b = outline[(index + 1) % outline.length];
-        const c = outline[(index + 2) % outline.length];
-        return distance(a, b) >= 0.25 && Math.abs(cross(a, b, c)) > 0.01
-          && outline.every((p, other) => other === index || (index + 1) % outline.length === other
-            || (other + 1) % outline.length === index || !segmentsCross(a, b, p, outline[(other + 1) % outline.length]));
-      });
-      const area = Math.abs(outlineArea(outline));
-      if (!valid || area < 0.64) continue;
-      const score = area + (origin && insideOutline(origin, outline) ? 401 : 0);
-      if (!best || score > best.score + 0.01) {
-        best = { outline, direction: walls[startIndex].along, walls: [...visited].map((index) => walls[index]), score };
+      if (!next) {
+        if (closure) outline.push(closure.point);
+        else outline.length = 0;
+        break;
       }
+      outline.push(next.point);
+      current = next.edge;
+      visited.add(current.index);
+    }
+    if (outline.length < 3 || outline.length > 32) continue;
+    const valid = outline.every((a, index) => {
+      const b = outline[(index + 1) % outline.length];
+      const c = outline[(index + 2) % outline.length];
+      return distance(a, b) >= 0.25 && Math.abs(cross(a, b, c)) > 0.01
+        && outline.every((p, other) => other === index || (index + 1) % outline.length === other
+          || (other + 1) % outline.length === index || !segmentsCross(a, b, p, outline[(other + 1) % outline.length]));
+    });
+    const area = Math.abs(outlineArea(outline));
+    if (!valid || area < 0.64) continue;
+    const score = area + (origin && insideOutline(origin, outline) ? 401 : 0);
+    if (!best || score > best.score + 0.01) {
+      best = { outline, direction: walls[first.index].along, walls: [...visited].map((index) => walls[index]), score };
     }
   }
   return best;

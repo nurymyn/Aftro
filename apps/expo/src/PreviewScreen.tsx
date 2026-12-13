@@ -1,41 +1,70 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import preview from '../.generated/preview.json';
 import type { AppCopy } from './copy';
-import type { Dimensions, Door, Finish, Room, RoomLayout, sofas } from './room';
+import type { Dimensions, Finish, Room, sofas } from './room';
 import { Button, colors } from './ui';
 
 type Appearance = { finish: Finish; sofa: typeof sofas.compact | null };
 
-function roomPage(room: Dimensions & { doors?: Door[]; layout?: RoomLayout }, initial: Appearance) {
+function roomPage() {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
 html,body,canvas { margin:0; width:100%; height:100%; display:block; overflow:hidden; background:#2c2b29; touch-action:none; }
 </style></head><body><canvas id="room"></canvas><script>
 ${preview.scene.replace(/<\/script/gi, '<\\/script')}
-const room = ${JSON.stringify(room)};
+// The renderer reads this same object whenever setFinish rebuilds the mesh.
+const room = {};
 const canvas = document.getElementById('room');
 let scene;
 let sofaBounds = null;
+let tracking = null;
+let frame = null;
+let position = null;
 try { scene = createAftroScene(canvas, room); } catch { scene = null; }
-const position = { ...aftroSpawn(room), y: Math.min(1.52, room.height * 0.73), pitch: -0.12, yaw: 0 };
 function draw() {
-  if (!scene) return;
-  const density = Math.min(1.65, devicePixelRatio || 1);
-  const w = Math.max(1, Math.round(canvas.clientWidth * density));
-  const h = Math.max(1, Math.round(canvas.clientHeight * density));
+  const { clientWidth, clientHeight } = canvas;
+  if (!scene || !position || !clientWidth || !clientHeight) return;
+  const density = Math.min(tracking ? 1 : 1.65, devicePixelRatio || 1);
+  const w = Math.max(1, Math.round(clientWidth * density));
+  const h = Math.max(1, Math.round(clientHeight * density));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   scene.gl.viewport(0, 0, w, h);
   scene.clear();
   scene.draw(aftroProjection(w / h, 48), aftroView(position));
 }
+function scheduleDraw() {
+  if (frame !== null) return;
+  frame = requestAnimationFrame(() => {
+    frame = null;
+    draw();
+  });
+}
 function setAppearance({ finish, sofa }) {
-  if (!scene || !Object.hasOwn(aftroPresets, finish)) return;
-  sofaBounds = sofa && finish !== 'before' ? aftroSofaBounds(room, sofa) : null;
-  scene.setFinish(finish, sofa);
-  draw();
+  if (!scene) {
+    window.ReactNativeWebView?.postMessage('no3d');
+    return;
+  }
+  if (!Object.hasOwn(aftroPresets, finish)) return;
+  try {
+    sofaBounds = sofa && finish !== 'before' ? aftroSofaBounds(room, sofa) : null;
+    scene.setFinish(finish, sofa);
+    scheduleDraw();
+  } catch {
+    window.ReactNativeWebView?.postMessage('no3d');
+  }
+}
+function setRoom({ width, length, height, doors, layout }, appearance) {
+  Object.assign(room, { width, length, height, doors, layout });
+  tracking = null;
+  try {
+    position = { ...aftroSpawn(room), y: Math.min(1.52, height * 0.73), pitch: -0.12, yaw: 0 };
+    setAppearance(appearance);
+  } catch {
+    window.ReactNativeWebView?.postMessage('no3d');
+  }
 }
 function hitsSofa(clientX, clientY) {
   if (!sofaBounds) return false;
@@ -63,15 +92,21 @@ function hitsSofa(clientX, clientY) {
   return true;
 }
 function step(direction) {
+  if (!position) return;
   const next = aftroWalk(room, position, Math.sin(position.yaw) * direction * 0.34, -Math.cos(position.yaw) * direction * 0.34);
   Object.assign(position, next);
-  draw();
+  scheduleDraw();
 }
-let tracking = null;
+function endTracking(e) {
+  if (tracking?.id !== e.pointerId) return;
+  tracking = null;
+  scheduleDraw();
+}
 canvas.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary || e.button !== 0) return;
+  if (!position || !e.isPrimary || e.button !== 0) return;
   tracking = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   canvas.setPointerCapture(e.pointerId);
+  scheduleDraw();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!tracking || tracking.id !== e.pointerId) return;
@@ -80,45 +115,73 @@ canvas.addEventListener('pointermove', (e) => {
   position.yaw -= (e.clientX - tracking.x) * 0.007;
   position.pitch = Math.max(-1.32, Math.min(1.32, position.pitch + (e.clientY - tracking.y) * 0.007));
   tracking.x = e.clientX; tracking.y = e.clientY;
-  draw();
+  scheduleDraw();
 });
 canvas.addEventListener('pointerup', (e) => {
   if (!tracking || tracking.id !== e.pointerId) return;
   if (!tracking.moved && Math.hypot(e.clientX - tracking.x, e.clientY - tracking.y) < 6 && hitsSofa(e.clientX, e.clientY)) {
     window.ReactNativeWebView?.postMessage('sofa');
   }
-  tracking = null;
+  endTracking(e);
 });
-canvas.addEventListener('lostpointercapture', () => { tracking = null; });
+canvas.addEventListener('pointercancel', endTracking);
+canvas.addEventListener('lostpointercapture', endTracking);
 canvas.addEventListener('webglcontextlost', () => window.ReactNativeWebView?.postMessage('no3d'));
-window.AftroRoom = { setAppearance, step };
-window.addEventListener('resize', draw);
-if (scene) setAppearance(${JSON.stringify(initial)});
-else window.ReactNativeWebView?.postMessage('no3d');
+window.AftroRoom = { setRoom, setAppearance, step };
+window.addEventListener('resize', scheduleDraw);
 </script></body></html>`;
 }
 
-export function RoomPreview({ dimensions, finish, sofa, text, full, onUnavailable, onSofaPress }: Appearance & {
-  dimensions: Dimensions & Pick<Room, 'scan'>; text: AppCopy; full?: boolean; onUnavailable: () => void; onSofaPress: () => void;
+export function RoomPreview({ dimensions, roomVisit, finish, sofa, text, full, onUnavailable, onSofaPress }: Appearance & {
+  dimensions: Dimensions & Pick<Room, 'scan'>; roomVisit: number;
+  text: AppCopy; full?: boolean; onUnavailable: () => void; onSofaPress: () => void;
 }) {
   const browser = useRef<WebView<unknown>>(null);
-  const initial = useRef({ finish, sofa });
+  const loadStartedAt = useRef<number | null | undefined>(undefined);
+  if (__DEV__ && loadStartedAt.current === undefined) {
+    loadStartedAt.current = performance.now();
+  }
+  const loaded = useRef(false);
+  const appliedRoom = useRef<{ geometry: string; visit: number } | null>(null);
+  const appliedAppearance = useRef<string | null>(null);
   const { width, length, height } = dimensions;
   const doors = dimensions.scan?.doors;
   const layout = dimensions.scan?.layout;
-  const source = useMemo(() => ({ html: roomPage({ width, length, height, doors, layout }, initial.current) }),
+  const source = useMemo(() => ({ html: roomPage() }), []);
+  const geometry = useMemo(() => JSON.stringify({ width, length, height, doors, layout }),
     [width, length, height, doors, layout]);
+  const appearance = JSON.stringify({ finish, sofa });
 
-  function setAppearance() {
-    browser.current?.injectJavaScript(`window.AftroRoom?.setAppearance(${JSON.stringify({ finish, sofa })}); true;`);
-  }
-  useEffect(setAppearance, [finish, sofa]);
+  const applyRoom = useCallback(() => {
+    if (!browser.current || !loaded.current) return;
+    if (appliedRoom.current?.geometry !== geometry || appliedRoom.current.visit !== roomVisit) {
+      browser.current.injectJavaScript(`window.AftroRoom?.setRoom(${geometry}, ${appearance}); true;`);
+      appliedRoom.current = { geometry, visit: roomVisit };
+    } else if (appliedAppearance.current !== appearance) {
+      browser.current.injectJavaScript(`window.AftroRoom?.setAppearance(${appearance}); true;`);
+    }
+    appliedAppearance.current = appearance;
+  }, [appearance, geometry, roomVisit]);
+  useEffect(applyRoom, [applyRoom]);
 
   return (
     <View style={[styles.frame, full && styles.full]}>
       <WebView<unknown> ref={browser} source={source} originWhitelist={['*']}
         onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url.startsWith('data:text/html')}
-        onLoad={setAppearance} onError={onUnavailable}
+        onLoadStart={() => {
+          loaded.current = false;
+          appliedRoom.current = null;
+          appliedAppearance.current = null;
+        }}
+        onLoad={() => {
+          if (__DEV__ && loadStartedAt.current != null) {
+            console.log('[perf] RoomPreview onLoad', performance.now() - loadStartedAt.current, 'ms');
+            loadStartedAt.current = null;
+          }
+          loaded.current = true;
+          applyRoom();
+        }}
+        onError={onUnavailable}
         onMessage={({ nativeEvent }) => {
           if (nativeEvent.data === 'no3d') onUnavailable();
           if (nativeEvent.data === 'sofa') onSofaPress();

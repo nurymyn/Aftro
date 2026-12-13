@@ -16,13 +16,18 @@ internal fun trackedWall(plane: Plane): WallSpan? {
   var hi = Float.NEGATIVE_INFINITY
   var bottom = Float.POSITIVE_INFINITY
   var top = Float.NEGATIVE_INFINITY
+  // Local xyz followed by rotated xyz. Keep the two ranges disjoint.
+  val point = FloatArray(6)
   while (polygon.remaining() >= 2) {
-    val point = pose.rotateVector(floatArrayOf(polygon.get(), 0f, polygon.get()))
-    val span = dx * point[0] + dz * point[2]
+    point[0] = polygon.get()
+    point[2] = polygon.get()
+    pose.rotateVector(point, 0, point, 3)
+    val span = dx * point[3] + dz * point[5]
     lo = minOf(lo, span)
     hi = maxOf(hi, span)
-    bottom = minOf(bottom, pose.ty() + point[1])
-    top = maxOf(top, pose.ty() + point[1])
+    val y = pose.ty() + point[4]
+    bottom = minOf(bottom, y)
+    top = maxOf(top, y)
   }
   if (hi - lo < 0.6f || top - bottom < 0.7f) return null
   return WallSpan(FloorPoint(pose.tx() + dx * lo, pose.tz() + dz * lo),

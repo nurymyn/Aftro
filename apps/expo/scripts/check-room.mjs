@@ -49,6 +49,20 @@ assert.deepEqual([manualHeight.width, manualHeight.length, manualHeight.height, 
 assert.equal(scanLayout({ ...android, walls: walls.slice(1) }, 2.9), null);
 assert.equal(scanLayout({ ...android, walls: [...walls.slice(1), walls[2]] }, 2.9), null);
 
+// A clipped corner, duplicate wall and nearby fragments must keep the same ordered outline and door edge.
+const observedWalls = [segment(2, -1, 2, 0.8), walls[1], segment(2.5, -1.5, 2.5, -0.8),
+  segment(2, -0.85, 2, 0.7), walls[0], segment(2, -1, 2, 1.5), walls[1], walls[2]];
+assert.deepEqual(scanLayout({ ...android, walls: observedWalls, doors }, 2.9), {
+  width: 4, length: 3, height: 2.9,
+  scan: {
+    engine: 'arcore', doors: [], heightFromScan: false,
+    layout: {
+      outline: [{ x: 2, z: 1.5 }, { x: 2, z: -1.5 }, { x: -2, z: -1.5 }, { x: -2, z: 1.5 }],
+      openings: [{ edge: 1, start: 1.8, end: 2.7, bottom: 0, top: 2.1, kind: 'door' }],
+    },
+  },
+});
+
 const points = [[-3, -2], [3, -2], [3, 0], [0, 0], [0, 2], [-3, 2]];
 const lWalls = points.map(([x, z], i) => segment(x, z, ...points[(i + 1) % points.length]));
 const lRoom = scanLayout({ ...android, origin: { x: -1, z: 1 },

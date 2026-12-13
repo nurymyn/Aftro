@@ -35,6 +35,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
   const [lastRoom, setLastRoom] = useState<SavedRoom | null>(null);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
+  const [roomVisit, setRoomVisit] = useState(0);
   const [sample, setSample] = useState(false);
   const [calibration, setCalibration] = useState({ phoneHeight: 1.4, height: 2.8 });
   const [saving, setSaving] = useState(false);
@@ -55,6 +56,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
 
   function openRoom(result: Room, isSample = false, id: string | null = null) {
     setRoom(result);
+    setRoomVisit((visit) => visit + 1);
     setRoomId(id);
     setSavedRoom(result === lastRoom ? result : null);
     setSaveError(false);
@@ -109,6 +111,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
   }
 
   const focused = page === 'camera' || page === 'tour' || page === 'admin';
+  const showingRoom = page === 'result' || page === 'tour';
   const name = online?.name ?? account.identifier.split('@')[0];
   const roleName = online?.role === 'admin' ? text.adminRole : text.userRole;
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
@@ -146,20 +149,25 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       {page === 'camera' && <CameraScreen language={language} {...calibration}
         onRoom={(dimensions) => openRoom({ ...dimensions, source: 'camera', finish: 'warm' })}
         onManual={() => beginMeasure('manual', draft)} />}
-      {(page === 'result' || page === 'tour') && room && <RoomScreen
-        room={room} text={text} language={language} sample={sample} full={page === 'tour'}
-        saving={saving} saved={room === savedRoom && !syncError} error={saveError} syncError={syncError} session={online}
-        onFinish={(finish) => {
-          setRoom((current) => current && current.finish !== finish ? { ...current, finish } : current);
-          setSaveError(false);
-          setSyncError(false);
-        }}
-        onSofa={(sofa) => {
-          setRoom((current) => current && current.sofa !== sofa ? { ...current, sofa } : current);
-          setSaveError(false);
-          setSyncError(false);
-        }}
-        onFull={() => setPage('tour')} onEdit={() => beginMeasure('manual', room)} onSave={() => void save()} />}
+      {/* For a future Home warmup, initialize this same preview host after Home first renders. */}
+      {room && <View collapsable={false} style={[layout.screen, !showingRoom && styles.hiddenRoom]}
+        pointerEvents={showingRoom ? 'auto' : 'none'} accessibilityElementsHidden={!showingRoom}
+        importantForAccessibility={showingRoom ? 'auto' : 'no-hide-descendants'}>
+        <RoomScreen room={room} roomVisit={roomVisit} visible={showingRoom}
+          text={text} language={language} sample={sample} full={page === 'tour'}
+          saving={saving} saved={room === savedRoom && !syncError} error={saveError} syncError={syncError} session={online}
+          onFinish={(finish) => {
+            setRoom((current) => current && current.finish !== finish ? { ...current, finish } : current);
+            setSaveError(false);
+            setSyncError(false);
+          }}
+          onSofa={(sofa) => {
+            setRoom((current) => current && current.sofa !== sofa ? { ...current, sofa } : current);
+            setSaveError(false);
+            setSyncError(false);
+          }}
+          onFull={() => setPage('tour')} onEdit={() => beginMeasure('manual', room)} onSave={() => void save()} />
+      </View>}
       {page === 'profile' && <ScrollView contentContainerStyle={layout.scroll}>
         <Text accessibilityRole="header" style={layout.title}>{text.accountTitle}</Text>
         <View style={[layout.panel, styles.profileCard]}>
@@ -300,6 +308,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  // Keep the native WebView mounted while other pages are visible.
+  hiddenRoom: { ...StyleSheet.absoluteFill, opacity: 0 },
   header: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingVertical: 7, paddingHorizontal: 20,
     minHeight: 56, gap: 12, flexDirection: 'row', alignItems: 'center' },
   back: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface,

@@ -3,6 +3,7 @@ package kz.aftro.roomscan
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -75,6 +76,7 @@ class LiveCameraActivity : Activity() {
       preserveEGLContextOnPause = true
     }
     renderer = LiveCameraRenderer(
+      debug = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
       rotation = { camera.display?.rotation ?: 0 },
       onStatus = { live -> runOnUiThread { if (!isFinishing) showStatus(live) } },
       onPhoto = { bitmap -> savePhoto(bitmap) },
@@ -200,8 +202,8 @@ class LiveCameraActivity : Activity() {
         }
       }
       val active = checkNotNull(session)
-      active.resume()
-      renderer.session = active
+      renderer.resume(active)
+      showStatus(LiveStatus(LiveHint.MOVE))
       running = true
       camera.onResume()
     } catch (_: Exception) {
@@ -212,7 +214,7 @@ class LiveCameraActivity : Activity() {
   override fun onPause() {
     if (running) {
       camera.onPause()
-      renderer.session = null
+      renderer.detach()
       session?.pause()
       running = false
     }
@@ -223,6 +225,7 @@ class LiveCameraActivity : Activity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       (backCallback as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
     }
+    renderer.release()
     saver.shutdown()
     session?.close()
     super.onDestroy()
@@ -274,12 +277,12 @@ class LiveCameraActivity : Activity() {
   }
 
   private fun showStatus(live: LiveStatus) {
-    status.text = when {
-      !live.tracking -> label("hint", "Move the phone slowly so the camera can see the walls and floor.")
-      live.walls == 0 && live.floors == 0 -> label("searching", "Point the camera at a wall or the floor.")
-      !live.fullFloor -> label("hint", "Scan the floor, then pan around the walls to extend the finish to the edges.")
-      else -> label("walls", "Walls") + " · " + live.walls + "    " + label("floor", "Floor") + " · " +
-        (if (live.floors > 0) "✓" else "—")
+    status.text = when (live.hint) {
+      LiveHint.MOVE -> label("hint", "Move the phone slowly so the camera can see the walls and floor.")
+      LiveHint.SEARCH -> label("searching", "Point the camera at a wall or the floor.")
+      LiveHint.SCAN -> label("hint", "Scan the floor, then pan around the walls to extend the finish to the edges.")
+      LiveHint.COMPLETE -> label("walls", "Walls") + " · " + live.walls + "    " + label("floor", "Floor") + " · " +
+        (if (live.floor) "✓" else "—")
     }
   }
 

@@ -7,7 +7,14 @@ import { roomScanner } from './roomScanner';
 import { scanLayout } from './scanLayout';
 import { Button, Field, Status, Switcher, colors, layout } from './ui';
 
-export function MeasureScreen({ language, initial, mode, onMode, onCamera, onResult }: {
+export function MeasureScreen({
+  language,
+  initial,
+  mode,
+  onMode,
+  onCamera,
+  onResult,
+}: {
   language: Language;
   initial: Room | null;
   mode: 'camera' | 'manual';
@@ -23,17 +30,24 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
   const [error, setError] = useState(false);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState<'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | 'invalidSize' | null>(null);
+  const [scanError, setScanError] = useState<
+    'autoScanPermission' | 'autoScanIncomplete' | 'autoScanFailed' | 'invalidSize' | null
+  >(null);
   const mounted = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
-    void roomScanner?.isSupported().then((available) => {
-      if (mounted.current) setSupported(available);
-    }).catch(() => {
-      if (mounted.current) setSupported(false);
-    });
-    return () => { mounted.current = false; };
+    void roomScanner
+      ?.isSupported()
+      .then((available) => {
+        if (mounted.current) setSupported(available);
+      })
+      .catch(() => {
+        if (mounted.current) setSupported(false);
+      });
+    return () => {
+      mounted.current = false;
+    };
   }, []);
 
   async function scanRoom() {
@@ -49,16 +63,42 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
     try {
       const permission = await Camera.requestCameraPermissionsAsync();
       if (!mounted.current) return;
-      if (!permission.granted) { setScanError('autoScanPermission'); return; }
-      const result = await roomScanner.startScan({
-        hint: text.autoScanHint, cancel: text.autoScanCancel, finish: text.autoScanFinish, walls: text.autoScanWalls,
-      });
+      if (!permission.granted) {
+        setScanError('autoScanPermission');
+        return;
+      }
+      const scanStartedAt = __DEV__ ? performance.now() : undefined;
+      let result: unknown;
+      try {
+        result = await roomScanner.startScan({
+          hint: text.autoScanHint,
+          cancel: text.autoScanCancel,
+          finish: text.autoScanFinish,
+          walls: text.autoScanWalls,
+        });
+      } finally {
+        if (__DEV__ && scanStartedAt !== undefined) {
+          console.log('[perf] roomScanner.startScan', performance.now() - scanStartedAt, 'ms');
+        }
+      }
       if (result == null || !mounted.current) return;
-      const measured = scanLayout(typeof result === 'string' ? JSON.parse(result) : result, fallbackHeight ?? Number.NaN);
-      if (!measured) { setScanError('autoScanIncomplete'); return; }
+      const data: unknown = typeof result === 'string' ? JSON.parse(result) : result;
+      const layoutStartedAt = __DEV__ ? performance.now() : undefined;
+      const measured = scanLayout(data, fallbackHeight ?? Number.NaN);
+      if (__DEV__ && layoutStartedAt !== undefined) {
+        console.log('[perf] scanLayout', performance.now() - layoutStartedAt, 'ms');
+      }
+      if (!measured) {
+        setScanError('autoScanIncomplete');
+        return;
+      }
       const sofa = initial?.sofa;
-      onResult({ ...measured, source: 'camera', finish: initial?.finish ?? 'warm',
-        sofa: sofa && fitsSofa(measured, sofa) ? sofa : undefined });
+      onResult({
+        ...measured,
+        source: 'camera',
+        finish: initial?.finish ?? 'warm',
+        sofa: sofa && fitsSofa(measured, sofa) ? sofa : undefined,
+      });
     } catch {
       if (mounted.current) setScanError('autoScanFailed');
     } finally {
@@ -82,45 +122,97 @@ export function MeasureScreen({ language, initial, mode, onMode, onCamera, onRes
     }
     const dimensions = { width: w, length: d, height: h };
     const sofa = initial?.sofa;
-    onResult({ ...dimensions, source: 'manual', finish: initial?.finish ?? 'warm',
-      sofa: sofa && fitsSofa(dimensions, sofa) ? sofa : undefined });
+    onResult({
+      ...dimensions,
+      source: 'manual',
+      finish: initial?.finish ?? 'warm',
+      sofa: sofa && fitsSofa(dimensions, sofa) ? sofa : undefined,
+    });
   }
 
   const scannerHeight = supported && Platform.OS === 'android';
-  const heightField = <Field label={text.height + ' · ' + text.meters} keyboardType="decimal-pad"
-    value={height} maxLength={6} onChangeText={setHeight} />;
+  const heightField = (
+    <Field
+      label={text.height + ' · ' + text.meters}
+      keyboardType="decimal-pad"
+      value={height}
+      maxLength={6}
+      onChangeText={setHeight}
+    />
+  );
   return (
     <KeyboardAvoidingView style={layout.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={layout.scroll} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={layout.title}>{text.setup}</Text>
-        {roomScanner && <View style={[layout.panel, styles.scanner]}>
-          <Text accessibilityRole="header" style={styles.scannerTitle}>{text.scanRoom}</Text>
-          <Text style={layout.body}>{supported === false ? text.autoScanUnsupported : text.autoScanHint}</Text>
-          {scannerHeight && <>{heightField}<Text style={layout.body}>{text.autoScanFallback}</Text></>}
-          <Button label={scanning ? text.autoScanning : text.autoScan} arrow disabled={supported !== true || scanning}
-            onPress={() => void scanRoom()} />
-          {scanError && <Status error>{text[scanError]}</Status>}
-        </View>}
+        {roomScanner && (
+          <View style={[layout.panel, styles.scanner]}>
+            <Text accessibilityRole="header" style={styles.scannerTitle}>{text.scanRoom}</Text>
+            <Text style={layout.body}>{supported === false ? text.autoScanUnsupported : text.autoScanHint}</Text>
+            {scannerHeight && (
+              <>
+                {heightField}
+                <Text style={layout.body}>{text.autoScanFallback}</Text>
+              </>
+            )}
+            <Button
+              label={scanning ? text.autoScanning : text.autoScan}
+              arrow
+              disabled={supported !== true || scanning}
+              onPress={() => void scanRoom()}
+            />
+            {scanError && <Status error>{text[scanError]}</Status>}
+          </View>
+        )}
         {roomScanner && <Text accessibilityRole="header" style={layout.label}>{text.roomTools}</Text>}
-        <Switcher options={[{ id: 'camera', name: text.guideCamera }, { id: 'manual', name: text.manual }]}
-          value={mode} onChange={(value) => { onMode(value); setError(false); }} />
+        <Switcher
+          options={[{ id: 'camera', name: text.guideCamera }, { id: 'manual', name: text.manual }]}
+          value={mode}
+          onChange={(value) => {
+            onMode(value);
+            setError(false);
+          }}
+        />
         <View style={layout.panel}>
-          {mode === 'camera' ? <>
-            <Text style={layout.body}>{text.cameraHint}</Text>
-            <Field label={text.phoneHeight + ' · ' + text.meters} keyboardType="decimal-pad"
-              placeholder="1.40" value={phone} maxLength={6} onChangeText={setPhone} />
-            <Text style={layout.body}>{text.heightHelp}</Text>
-          </> : <>
-            <Field label={text.width + ' · ' + text.meters} keyboardType="decimal-pad"
-              value={width} maxLength={6} onChangeText={setWidth} />
-            <Field label={text.length + ' · ' + text.meters} keyboardType="decimal-pad"
-              value={length} maxLength={6} onChangeText={setLength} />
-          </>}
+          {mode === 'camera' ? (
+            <>
+              <Text style={layout.body}>{text.cameraHint}</Text>
+              <Field
+                label={text.phoneHeight + ' · ' + text.meters}
+                keyboardType="decimal-pad"
+                placeholder="1.40"
+                value={phone}
+                maxLength={6}
+                onChangeText={setPhone}
+              />
+              <Text style={layout.body}>{text.heightHelp}</Text>
+            </>
+          ) : (
+            <>
+              <Field
+                label={text.width + ' · ' + text.meters}
+                keyboardType="decimal-pad"
+                value={width}
+                maxLength={6}
+                onChangeText={setWidth}
+              />
+              <Field
+                label={text.length + ' · ' + text.meters}
+                keyboardType="decimal-pad"
+                value={length}
+                maxLength={6}
+                onChangeText={setLength}
+              />
+            </>
+          )}
           {!scannerHeight && heightField}
           {mode === 'camera' && !scannerHeight && <Text style={layout.body}>{text.ceilingHelp}</Text>}
           {error && <Status error>{text.invalidSize}</Status>}
-          <Button label={mode === 'camera' ? text.measureCamera : text.preview} onPress={submit} disabled={scanning}
-            secondary={supported === true} />
+          <Button
+            label={mode === 'camera' ? text.measureCamera : text.preview}
+            onPress={submit}
+            disabled={scanning}
+            secondary={supported === true}
+          />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

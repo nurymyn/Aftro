@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { OnlineSession } from './accountApi';
 import { accountClient } from './accountClient';
@@ -8,14 +8,18 @@ import { RoomPreview } from './PreviewScreen';
 import { fitsSofa, roomQuantities, sofas, type Finish, type Room, type Sofa } from './room';
 import { Button, Status, Switcher, colors, layout, roomImages } from './ui';
 
-export function RoomScreen({ room, sample, text, language, full, saving, saved, error, syncError, session,
+export function RoomScreen({ room, roomVisit, visible, sample, text, language, full, saving, saved, error, syncError, session,
   onFinish, onSofa, onFull, onEdit, onSave }: {
-  room: Room; sample: boolean; text: AppCopy; language: Language; full: boolean;
+  room: Room; roomVisit: number; visible: boolean; sample: boolean; text: AppCopy; language: Language; full: boolean;
   saving: boolean; saved: boolean; error: boolean; syncError: boolean; session: OnlineSession | null;
   onFinish: (finish: Finish) => void; onSofa: (sofa: Sofa) => void; onFull: () => void; onEdit: () => void; onSave: () => void;
 }) {
-  const [failed, setFailed] = useState(false);
-  const [choosingSofa, setChoosingSofa] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [failedVisit, setFailedVisit] = useState<number | null>(null);
+  const [sofaOptionsVisit, setSofaOptionsVisit] = useState<number | null>(null);
+  const failed = failedVisit === roomVisit;
+  const choosingSofa = sofaOptionsVisit === roomVisit;
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [roomVisit]);
   const format = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
   const measurementLabel = room.source === 'camera' ? text.estimate : text.entered;
   const { width, length, height } = room;
@@ -48,7 +52,7 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
   const sofa = room.finish !== 'before' && fitsSofa(room, 'compact') ? sofas[sofaId] : null;
   const sofaControls = sofa && !failed && <View style={styles.sofaControls}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: choosingSofa }} hitSlop={6}
-      onPress={() => setChoosingSofa((open) => !open)}>
+      onPress={() => setSofaOptionsVisit((visit) => visit === roomVisit ? null : roomVisit)}>
       <Text style={layout.link}>{choosingSofa ? text.hideSofaOptions : text.changeSofa}</Text>
     </Pressable>
     {choosingSofa && <>
@@ -67,24 +71,11 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
       <Image source={roomImages[room.finish]} style={styles.image} />
       <Status error>{text.no3d}</Status>
     </View>
-    : <RoomPreview dimensions={room} finish={room.finish} sofa={sofa} text={text} full={full}
-      onSofaPress={() => setChoosingSofa(true)} onUnavailable={() => setFailed(true)} />;
+    : <RoomPreview dimensions={room} roomVisit={roomVisit} finish={room.finish} sofa={sofa} text={text} full={full}
+      onSofaPress={() => setSofaOptionsVisit(roomVisit)} onUnavailable={() => setFailedVisit(roomVisit)} />;
 
-  if (full) return <View style={layout.screen}>
-    {preview}
-    <ScrollView style={styles.tourTools} contentContainerStyle={styles.fullTools}>
-      {selector}
-      {sofaControls}
-    </ScrollView>
-  </View>;
-
-  return (
-    <ScrollView contentContainerStyle={layout.scroll}>
-      <View style={styles.heading}>
-        <Text accessibilityRole="header" style={layout.title}>{text.result}</Text>
-        <Text style={layout.body}>{room.scan ? text.autoScanned : sample ? text.sample : measurementLabel}</Text>
-      </View>
-      {preview}
+  const resultDetails = (
+    <>
       <Text style={layout.body}>{sofa ? text.sofaTourHelp : text.resultHelp}</Text>
       <Text accessibilityRole="header" style={layout.label}>{text.finish}</Text>
       {selector}
@@ -118,6 +109,23 @@ export function RoomScreen({ room, sample, text, language, full, saving, saved, 
         {syncError && <Status error>{text.roomSyncedError}</Status>}
         {saved && <Status>{text.saved}</Status>}
       </>}
+    </>
+  );
+
+  return (
+    <ScrollView ref={scroll} scrollEnabled={!full} removeClippedSubviews={false}
+      contentContainerStyle={full ? styles.tour : layout.scroll}>
+      {visible && !full && <View style={styles.heading}>
+        <Text accessibilityRole="header" style={layout.title}>{text.result}</Text>
+        <Text style={layout.body}>{room.scan ? text.autoScanned : sample ? text.sample : measurementLabel}</Text>
+      </View>}
+      {preview}
+      {visible && (full
+        ? <ScrollView nestedScrollEnabled style={styles.tourTools} contentContainerStyle={styles.fullTools}>
+          {selector}
+          {sofaControls}
+        </ScrollView>
+        : resultDetails)}
     </ScrollView>
   );
 }
@@ -137,6 +145,7 @@ const styles = StyleSheet.create({
   tourTools: { flexGrow: 0, maxHeight: '45%', borderTopWidth: 1, borderColor: colors.line },
   fullTools: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
   sofaControls: { gap: 8 },
+  tour: { flex: 1 },
   fallback: { gap: 12 },
   image: { width: '100%', height: 245, borderRadius: 20 },
 });
