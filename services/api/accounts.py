@@ -9,7 +9,6 @@ import re
 import secrets
 from contextlib import contextmanager
 from threading import BoundedSemaphore
-from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request as ProviderRequest
@@ -18,7 +17,10 @@ from urllib.request import urlopen
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
+
+from room_data import MeasuredRoom
 
 router = APIRouter(prefix="/api/v1/auth")
 COOKIE = "aftro_session"
@@ -46,17 +48,6 @@ class PhoneNumber(BaseModel):
 
 class FinishChoice(BaseModel):
     finish_slug: str = Field(min_length=1, max_length=128)
-
-
-class RoomDimensions(BaseModel):
-    width: float = Field(ge=0.8, le=20, allow_inf_nan=False)
-    length: float = Field(ge=0.8, le=20, allow_inf_nan=False)
-    height: float = Field(ge=1.8, le=6, allow_inf_nan=False)
-
-
-class MeasuredRoom(RoomDimensions):
-    source: Literal["camera", "manual"]
-    finish: Literal["before", "warm", "light"] = "warm"
 
 
 @contextmanager
@@ -334,28 +325,34 @@ def save_finish(apartment_slug: str, payload: FinishChoice, account: dict = Depe
         raise HTTPException(404, "finish_not_found") from error
     return {"finish_slug": payload.finish_slug}
 
-@router.get("/room", response_model=MeasuredRoom | None)
+@router.get("/room", response_model=MeasuredRoom | None, response_model_exclude_none=True)
 def saved_room(response: Response, account: dict = Depends(get_account)):
     response.headers["Cache-Control"] = "no-store"
     with database() as connection:
         return connection.execute(
-            "SELECT width, length, height, source, finish FROM aftro_rooms WHERE account_id = %s",
+            """
+            SELECT width, length, height, source, finish, room_id AS id, saved_at, sofa, scan
+            FROM aftro_rooms WHERE account_id = %s
+            """,
             (account["id"],),
         ).fetchone()
 
 
-@router.put("/room", response_model=MeasuredRoom, dependencies=[Depends(json_request)])
+@router.put("/room", response_model=MeasuredRoom, response_model_exclude_none=True, dependencies=[Depends(json_request)])
 def save_room(payload: MeasuredRoom, response: Response, account: dict = Depends(get_account)):
     response.headers["Cache-Control"] = "no-store"
     with database() as connection:
         connection.execute(
             """
-            INSERT INTO aftro_rooms (account_id, width, length, height, source, finish)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO aftro_rooms (account_id, width, length, height, source, finish, room_id, saved_at, sofa, scan)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (account_id) DO UPDATE
             SET width = excluded.width, length = excluded.length, height = excluded.height,
-                source = excluded.source, finish = excluded.finish
+                source = excluded.source, finish = excluded.finish, room_id = excluded.room_id,
+                saved_at = excluded.saved_at, sofa = excluded.sofa, scan = excluded.scan
             """,
-            (account["id"], payload.width, payload.length, payload.height, payload.source, payload.finish),
+            (account["id"], payload.width, payload.length, payload.height, payload.source, payload.finish,
+             payload.id, payload.saved_at, payload.sofa,
+             Jsonb(payload.scan.model_dump(exclude_none=True)) if payload.scan else None),
         )
     return payload

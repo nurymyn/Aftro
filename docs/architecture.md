@@ -22,8 +22,9 @@ a 10% allowance on flooring. The app has a local estimate for offline use.
 ## Offline rooms and PostgreSQL
 
 The app saves the room and complete outline on the phone. Signed-in mobile
-sessions also save the room dimensions and finish to the user's PostgreSQL
-record. Admins can search and inspect those records. The app can export a
+sessions also save that snapshot to PostgreSQL with the selected finish and
+furniture. Users can reopen their own snapshot from Profile. Admins can
+search and inspect the room summaries. The app can export a
 versioned JSON file for the Windows Python importer, which stores an
 independent copy under `aftro_offline_rooms`.
 

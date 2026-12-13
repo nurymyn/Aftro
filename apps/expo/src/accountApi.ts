@@ -1,4 +1,5 @@
 import type { Dimensions, Point, Room } from './room';
+import type { RoomSnapshot } from './localRoom';
 
 export type AccountApiIssue = 'apiAddressMissing' | 'apiUnavailable' | 'invalidLogin' | 'passwordLength'
   | 'incorrectLogin' | 'accountExists' | 'smsUnavailable' | 'invalidCode' | 'tooManyAttempts'
@@ -114,8 +115,11 @@ export function createAccountApi(origin: string | null) {
     async signOut(accessToken: string) {
       await request('logout', 'POST', {}, accessToken);
     },
-    async saveRoom(accessToken: string, { width, length, height, source, finish }: Room) {
-      await request('room', 'PUT', { width, length, height, source, finish }, accessToken);
+    async saveRoom(accessToken: string, { width, length, height, source, finish, id, saved_at, sofa, scan }: RoomSnapshot) {
+      await request('room', 'PUT', { width, length, height, source, finish, id, saved_at, sofa, scan }, accessToken);
+    },
+    async loadRoom(accessToken: string): Promise<RoomSnapshot | null> {
+      return request('room', 'GET', undefined, accessToken);
     },
     async estimate(accessToken: string, dimensions: Dimensions & { outline?: Point[] }): Promise<{ floor: number; wall: number; order: number }> {
       return request('estimate', 'POST', dimensions, accessToken);

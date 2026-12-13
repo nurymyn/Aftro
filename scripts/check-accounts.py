@@ -129,3 +129,48 @@ estimate, _ = request(other, "/estimate", 200, "POST", l_shaped)
 assert estimate["floor"] == 18 and estimate["wall"] == 54
 request(other, "/estimate", 422, "POST", {**l_shaped, "outline": [outline[0]] * 3})
 print("Material checks passed: rectangular and scanned floor, invalid values and minimum dimensions.")
+
+manual = {**rectangular, "source": "manual", "finish": "warm"}
+assert request(other, "/room", 200, "PUT", manual)[0] == manual
+assert request(other, "/room", 200)[0] == manual
+print("PASS [1] Manual input: 4 × 3 × 2.5 m, source=manual, PUT 200.")
+
+for value in (0, "", True):
+    request(other, "/room", 422, "PUT", {**manual, "width": value})
+request(other, "/room", 422, "PUT", {k: v for k, v in manual.items() if k != "height"})
+assert request(other, "/room", 200)[0] == manual
+print("PASS [2] Invalid input: zero, blank, boolean and missing height return 422.")
+
+scan = {
+    "engine": "roomplan", "doors": [], "heightFromScan": True,
+    "layout": {"outline": outline, "openings": [
+        {"edge": 0, "start": 0.5, "end": 1.3, "bottom": 0, "top": 2, "kind": "door"}
+    ]},
+}
+snapshot = {
+    "id": str(uuid4()), "saved_at": "2026-12-08T03:20:00Z",
+    "width": 6, "length": 4, "height": 2.7, "source": "camera", "finish": "light", "sofa": "compact",
+    "scan": scan,
+}
+assert request(mobile, "/room", 200, "PUT", snapshot, mobile_headers)[0] == snapshot
+invalid_scan = {**scan, "layout": {**scan["layout"], "outline": [outline[0]] * 3}}
+request(mobile, "/room", 422, "PUT", {**snapshot, "scan": invalid_scan}, mobile_headers)
+assert abs(estimate["order"] - 19.8) < 1e-10
+print("PASS [3] Camera fixture: 6 vertices; floor=18 m², walls=54 m², flooring=19.8 m².")
+
+with psycopg.connect(os.getenv("DATABASE_URL", ""), host=os.getenv("PGHOST", "127.0.0.1")) as connection:
+    saved = connection.execute(
+        "SELECT source, width, length, height, finish, scan FROM aftro_rooms WHERE account_id = %s",
+        (mobile_profile["id"],),
+    ).fetchone()
+    assert saved == ("camera", 6, 4, 2.7, "light", scan)
+print("PASS [4] PostgreSQL SELECT: camera | 6 | 4 | 2.7 | light | scan JSONB.")
+
+request(mobile, "/logout", 204, "POST", extra_headers=mobile_headers)
+request(mobile, "/room", 401, extra_headers=mobile_headers)
+fresh = build_opener()
+login, _ = request(fresh, "/login", 200, "POST", mobile_credentials, {"X-Aftro-Client": "mobile"})
+fresh_headers = {"Authorization": "Bearer " + login["access_token"]}
+assert request(fresh, "/room", 200, extra_headers=fresh_headers)[0] == snapshot
+assert request(other, "/room", 200)[0] == manual
+print("PASS [5] Fresh session: GET 200 restores the full scan, finish and room ID; accounts stay separate.")
