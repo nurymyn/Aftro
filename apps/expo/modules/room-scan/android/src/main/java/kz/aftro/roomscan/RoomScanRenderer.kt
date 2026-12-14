@@ -41,9 +41,15 @@ internal class RoomScanRenderer(
   // Access only on the GL thread. A hit must use the displayed frame before the next update.
   private var displayedFrame: Frame? = null
 
+  fun scanResumed() = corners?.resumeMetrics()
+
   fun tap(x: Float, y: Float) {
-    val frame = displayedFrame ?: return
-    val active = session ?: return
+    val frame = displayedFrame
+    val active = session
+    if (frame == null || active == null) {
+      corners?.skipped(x to y, "noFrame")
+      return
+    }
     corners?.update(active, frame, x to y)
   }
 

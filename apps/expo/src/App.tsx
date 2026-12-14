@@ -15,6 +15,7 @@ import { loadLocalAccount } from './localAccount';
 import { claimLegacyRoom, restoreRoom, roomFromSnapshot, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen, type PlanStatus } from './MeasureScreen';
 import { sampleRoom, type Finish, type Room } from './room';
+import { roomScanner } from './roomScanner';
 import { RoomCompare } from './RoomCompare';
 import { RoomScreen } from './RoomScreen';
 import { SearchScreen } from './SearchScreen';
@@ -80,21 +81,33 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
   async function savePlan(plan: Room): Promise<PlanStatus> {
     setSaving(true);
     try {
-      return await persistRoom(plan);
+      return await persistRoom(plan, true);
     } finally {
       setSaving(false);
     }
   }
 
-  async function persistRoom(plan: Room): Promise<PlanStatus> {
+  async function persistRoom(plan: Room, cornerScan = false): Promise<PlanStatus> {
     const stored = await saveLocalRoom(account, plan, roomId);
     setLastRoom(stored);
     setRoomId(stored.id);
-    if (!online) return 'saved';
+    function logPut(result: string) {
+      if (__DEV__ && cornerScan) {
+        try {
+          roomScanner?.logRoomPut?.(result);
+        } catch { /* Diagnostics must never change the save result. */ }
+      }
+    }
+    if (!online) {
+      logPut('skipped_offline');
+      return 'saved';
+    }
     try {
       await accountClient.saveRoom(online.accessToken, stored);
+      logPut('success');
       return 'cornerSaved';
     } catch (error) {
+      logPut(error instanceof AccountApiError ? String(error.status ?? error.issue) : 'unknown');
       return error instanceof AccountApiError && error.status === 422 ? 'cornerRejected' : 'roomSyncedError';
     }
   }

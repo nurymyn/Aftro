@@ -18,6 +18,13 @@ class AftroRoomScanModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AftroRoomScan")
 
+    Function("logRoomPut") { result: String ->
+      val flags = appContext.reactContext?.applicationInfo?.flags ?: 0
+      if ((flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        android.util.Log.d("AftroScan", "PUT /room result=$result")
+      }
+    }
+
     AsyncFunction("isSupported") { promise: Promise ->
       val activity = appContext.currentActivity
       if (activity == null) promise.resolve(false)

@@ -86,7 +86,7 @@ class RoomScanActivity : Activity() {
     }
     renderer = RoomScanRenderer(
       rotation = { camera.display?.rotation ?: 0 },
-      corners = if (!byCorners) null else CornerScan { state ->
+      corners = if (!byCorners) null else CornerScan((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) { state ->
         runOnUiThread {
           if (!isFinishing) {
             status.text = label(state.hint, state.hint).replace("{n}", (state.count + 1).toString()) +
@@ -160,6 +160,7 @@ class RoomScanActivity : Activity() {
       val active = checkNotNull(session)
       active.resume()
       renderer.session = active
+      renderer.scanResumed()
       running = true
       camera.onResume()
     } catch (_: Exception) {

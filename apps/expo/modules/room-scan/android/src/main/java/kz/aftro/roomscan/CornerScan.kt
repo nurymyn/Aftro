@@ -1,5 +1,7 @@
 package kz.aftro.roomscan
 
+import android.os.SystemClock
+import android.util.Log
 import com.google.ar.core.Anchor
 import com.google.ar.core.Frame
 import com.google.ar.core.Plane
@@ -13,7 +15,7 @@ import org.json.JSONObject
 internal data class CornerStatus(val hint: String, val count: Int)
 
 /** Owned by the GL thread. A single floor anchor keeps all taps in the same coordinate frame. */
-internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
+internal class CornerScan(private val debug: Boolean, private val onChange: (CornerStatus) -> Unit) {
   private val points = mutableListOf<PlanPoint>()
   private var anchor: Anchor? = null
   private var floor: Plane? = null
@@ -22,6 +24,23 @@ internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
   private var error: String? = null
   private var ready = false
   private var lostSince = 0L
+
+  private var started = 0L
+  private var nextReport = 0L
+  private var foundFloor = false
+
+  fun resumeMetrics() {
+    if (!debug) return
+    started = SystemClock.elapsedRealtime()
+    nextReport = started
+    foundFloor = false
+    Log.d("AftroScan", "resume")
+  }
+
+  fun skipped(tap: Pair<Float, Float>?, reason: String) {
+    if (debug && tap != null) Log.d("AftroScan",
+      "tap x=${tap.first} y=${tap.second} hitTest=skipped type=none added=false reason=$reason points=${points.size}")
+  }
 
   private fun unavailable(time: Long, tapped: Boolean) {
     // Block taps immediately, but avoid flashing the banner on one-frame pauses.
@@ -50,7 +69,19 @@ internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
   fun update(session: Session, frame: Frame, tap: Pair<Float, Float>?) {
     val camera = frame.camera
     ready = false
+    if (debug && SystemClock.elapsedRealtime() >= nextReport) {
+      nextReport = SystemClock.elapsedRealtime() + 1000
+      val y = camera.pose.ty()
+      val planes = session.getAllTrackables(Plane::class.java)
+      val up = planes.filter { it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.subsumedBy == null }
+      val info = up.sortedByDescending { it.extentX * it.extentZ }.take(6).joinToString { p ->
+        "${p.trackingState} area=${p.extentX * p.extentZ} belowM=${y - p.centerPose.ty()}"
+      }
+      Log.d("AftroScan", "camera=${camera.trackingState} failure=${camera.trackingFailureReason} " +
+        "raw=${planes.size} upward=${up.size} hint=${lastStatus?.hint} points=${points.size} [$info]")
+    }
     if (camera.trackingState != TrackingState.TRACKING) {
+      skipped(tap, "camera")
       return unavailable(frame.timestamp, tap != null)
     }
     if (anchor == null && (lastSearch == 0L || frame.timestamp - lastSearch >= 350_000_000L)) {
@@ -68,22 +99,38 @@ internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
     }
     floor = target
     if (anchor?.trackingState == TrackingState.STOPPED || (anchor != null && target?.trackingState == TrackingState.STOPPED)) {
+      skipped(tap, "stopped")
       publish("stopped")
       return
     }
     if (target == null || target.trackingState != TrackingState.TRACKING ||
       (anchor != null && anchor?.trackingState != TrackingState.TRACKING)) {
+      skipped(tap, if (target == null) "noFloor" else "floorOrAnchorPaused")
       return unavailable(frame.timestamp, tap != null)
     }
+    if (debug && !foundFloor) {
+      foundFloor = true
+      Log.d("AftroScan", "firstFloorMs=${SystemClock.elapsedRealtime() - started}")
+    }
+    if (points.size >= 32) skipped(tap, "limit")
     ready = true
     lostSince = 0L
     if (points.size < 32 && tap != null) {
+      val before = points.size
+      var result = "error"
+      var types = "none"
+      var reason = "hitTest"
       try {
-        val hit = frame.hitTest(tap.first, tap.second).firstOrNull {
+        val hits = frame.hitTest(tap.first, tap.second)
+        if (debug) types = hits.mapNotNull { (it.trackable as? Plane)?.type }.distinct().joinToString().ifEmpty { "none" }
+        result = "miss"
+        val hit = hits.firstOrNull {
           val plane = it.trackable as? Plane
           plane != null && plane == target && plane.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
             plane.isPoseInPolygon(it.hitPose)
         } ?: return reject("miss")
+        result = "floor"
+        reason = "invalidEdge"
         val base = anchor
         if (base == null) {
           anchor = hit.createAnchor()
@@ -95,10 +142,16 @@ internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
           points.add(next)
         }
         error = null
+        reason = "accepted"
       } catch (_: NotTrackingException) {
+        reason = "notTracking"
         return reject("miss")
       } catch (_: ResourceExhaustedException) {
+        reason = "resourceExhausted"
         return reject("miss")
+      } finally {
+        if (debug) Log.d("AftroScan", "tap x=${tap.first} y=${tap.second} hitTest=$result type=$types " +
+          "added=${points.size > before} reason=$reason points=${points.size}")
       }
     }
     publish(error ?: if (points.size == 32) "limit" else "corner")
@@ -107,6 +160,7 @@ internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
   fun undo() {
     if (points.isEmpty()) return
     points.removeAt(points.lastIndex)
+    if (debug) Log.d("AftroScan", "undo points=${points.size}")
     error = null
     if (points.isEmpty()) {
       anchor?.detach()
@@ -121,8 +175,15 @@ internal class CornerScan(private val onChange: (CornerStatus) -> Unit) {
     if (points.size < 3) return null
     val plan = floorPlan(points, true)
     if (plan == null) {
+      if (debug) Log.d("AftroScan", "close rejected points=${points.size}")
       reject("invalidPlan")
       return null
+    }
+    if (debug) {
+      val area = kotlin.math.abs(plan.outline.indices.sumOf { i ->
+        plan.outline[i].cross(plan.outline[(i + 1) % plan.outline.size])
+      }) / 2
+      Log.d("AftroScan", "close points=${points.size} widthM=${plan.width} lengthM=${plan.length} areaM2=$area")
     }
     val outline = JSONArray()
     for (p in plan.outline) outline.put(JSONObject().put("x", p.x).put("z", p.z))
