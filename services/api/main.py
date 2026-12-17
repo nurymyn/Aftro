@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel
 
 from accounts import router as accounts_router
+from assistant_chat import router as assistant_router
 from workspace import router as workspace_router
 
 
@@ -31,6 +32,7 @@ class Apartment(BaseModel):
 
 app = FastAPI(title="Aftro API", version="0.1.0")
 app.include_router(accounts_router)
+app.include_router(assistant_router)
 app.include_router(workspace_router)
 
 

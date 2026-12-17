@@ -14,6 +14,7 @@ export class AccountApiError extends Error {
   readonly issue: AccountApiIssue;
 
   readonly status?: number;
+  detail?: string;
 
   constructor(issue: AccountApiIssue, status?: number) {
     super(issue);
@@ -73,7 +74,8 @@ export function createAccountApi(origin: string | null) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`${origin}/api/v1/auth/${path}`, {
+      const route = path === 'assistant/chat' ? path : `auth/${path}`;
+      const response = await fetch(`${origin}/api/v1/${route}`, {
         method,
         headers: { 'Content-Type': 'application/json', 'X-Aftro-Client': 'mobile',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
@@ -86,7 +88,9 @@ export function createAccountApi(origin: string | null) {
       if (!response.ok) {
         const detail = typeof payload?.detail === 'string' ? payload.detail : '';
         const issue = Object.prototype.hasOwnProperty.call(responseIssues, detail) ? responseIssues[detail] : undefined;
-        throw new AccountApiError(issue ?? 'apiUnavailable', response.status);
+        const failure = new AccountApiError(issue ?? 'apiUnavailable', response.status);
+        if (path === 'assistant/chat' && !issue) failure.detail = detail;
+        throw failure;
       }
       return payload;
     } catch (error) {
@@ -111,6 +115,12 @@ export function createAccountApi(origin: string | null) {
 
   return {
     authenticate,
+    async chat(accessToken: string, message: string, room: Room, history: { role: string; content: string }[]) {
+      const { width, length, height, source, finish, scan } = room;
+      return request('assistant/chat', 'POST', {
+        message, room: { width, length, height, source, finish, scan }, history: history.slice(-8),
+      }, accessToken, 25000);
+    },
     async requestPhoneCode(phone: string) {
       const result = await request('phone-code', 'POST', { phone }, undefined, 15000);
       if (result?.sent !== true) throw new AccountApiError('apiUnavailable');

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { OnlineSession } from './accountApi';
+import { chatCopy } from './AssistantChat';
 import { accountClient } from './accountClient';
 import type { AppCopy, Language } from './copy';
 import { LiveCameraPanel } from './LiveCameraPanel';
@@ -9,9 +10,10 @@ import { fitsSofa, roomQuantities, sofas, type Finish, type Room, type Sofa } fr
 import { Button, Status, Switcher, colors, layout, roomImages } from './ui';
 
 export function RoomScreen({ room, roomVisit, visible, sample, text, language, full, saving, saved, error, syncError, session,
-  onFinish, onSofa, onFull, onEdit, onSave }: {
+  onChat, onFinish, onSofa, onFull, onEdit, onSave }: {
   room: Room; roomVisit: number; visible: boolean; sample: boolean; text: AppCopy; language: Language; full: boolean;
   saving: boolean; saved: boolean; error: boolean; syncError: boolean; session: OnlineSession | null;
+  onChat?: () => void;
   onFinish: (finish: Finish) => void; onSofa: (sofa: Sofa) => void; onFull: () => void; onEdit: () => void; onSave: () => void;
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -80,6 +82,7 @@ export function RoomScreen({ room, roomVisit, visible, sample, text, language, f
       <Text accessibilityRole="header" style={layout.label}>{text.finish}</Text>
       {selector}
       {sofaControls}
+      {onChat && <Button label={chatCopy[language].title} secondary onPress={onChat} disabled={saving} />}
       <Button label={text.preview} arrow onPress={onFull} disabled={failed} />
       <LiveCameraPanel text={text} finish={room.finish} onFinish={onFinish} />
       <View style={layout.panel}>

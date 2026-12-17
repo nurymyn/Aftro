@@ -5,5 +5,7 @@
       android:screenOrientation="portrait" android:theme="@android:style/Theme.Material.NoActionBar" />
     <activity android:name=".LiveCameraActivity" android:exported="false"
       android:screenOrientation="portrait" android:theme="@android:style/Theme.Material.NoActionBar" />
+    <activity android:name=".WallPaintActivity" android:exported="false"
+      android:screenOrientation="fullSensor" android:theme="@android:style/Theme.Material.NoActionBar" />
   </application>
 </manifest>

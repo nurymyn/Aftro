@@ -1,16 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { AccountApiError, type OnlineSession } from './accountApi';
 import { accountClient } from './accountClient';
+import { AssistantChat, chatCopy } from './AssistantChat';
 import { AdminScreen } from './AdminScreen';
 import { AuthScreen } from './AuthScreen';
 import { CameraScreen } from './CameraScreen';
 import { copy, isLanguage, type Language } from './copy';
 import type { AccountIdentity, LocalAccount } from './credentials';
 import { LiveCameraPanel } from './LiveCameraPanel';
+import { WallPaintButton } from './WallPaintButton';
 import { loadLocalAccount } from './localAccount';
 import { claimLegacyRoom, restoreRoom, roomFromSnapshot, saveLocalRoom, shareRoomFile, type SavedRoom } from './localRoom';
 import { MeasureScreen, type PlanStatus } from './MeasureScreen';
@@ -31,6 +33,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
 }) {
   const text = copy[language];
   const [page, setPage] = useState<Page>('home');
+  const [chat, setChat] = useState<{ plan: Room; id: string | null } | null>(null);
   const [mode, setMode] = useState<'camera' | 'manual'>('camera');
   const [draft, setDraft] = useState<Room | null>(null);
   const [lastRoom, setLastRoom] = useState<SavedRoom | null>(null);
@@ -190,8 +193,18 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
           onPress={() => openRoom(lastRoom, false, lastRoom.id)} />}
         <ActionRow label={text.sample} onPress={() => openSample()}
           image={<Image accessible={false} source={roomImages.light} style={styles.thumb} />} />
+        {Platform.OS === 'android' && <Button label={chatCopy[language].title} secondary
+          disabled={saving} onPress={() => setChat({
+            plan: lastRoom ?? { ...sampleRoom, source: 'manual', finish: 'warm' }, id: lastRoom?.id ?? null,
+          })} />}
+        <WallPaintButton text={text} />
         <LiveCameraPanel text={text} finish={liveFinish} onFinish={setLiveFinish} />
       </ScrollView>}
+      {chat && <AssistantChat room={chat.plan} language={language} token={online?.accessToken}
+        onClose={() => setChat(null)} onApply={(plan) => {
+          openRoom(plan, false, chat.id);
+          setChat(null);
+        }} />}
       {page === 'search' && <SearchScreen lastRoom={lastRoom} language={language} text={text}
         onSaved={(stored) => openRoom(stored, false, stored.id)} onSample={openSample} />}
       {page === 'scan' && <MeasureScreen
@@ -206,7 +219,8 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
       {room && <View collapsable={false} style={[layout.screen, !showingRoom && styles.hiddenRoom]}
         pointerEvents={showingRoom ? 'auto' : 'none'} accessibilityElementsHidden={!showingRoom}
         importantForAccessibility={showingRoom ? 'auto' : 'no-hide-descendants'}>
-        <RoomScreen room={room} roomVisit={roomVisit} visible={showingRoom}
+        <RoomScreen onChat={Platform.OS === 'android' ? () => setChat({ plan: room, id: roomId }) : undefined}
+          room={room} roomVisit={roomVisit} visible={showingRoom}
           text={text} language={language} sample={sample} full={page === 'tour'}
           saving={saving} saved={room === savedRoom && !syncError} error={saveError} syncError={syncError} session={online}
           onFinish={(finish) => {
@@ -344,6 +358,7 @@ function Aftro() {
       <StatusBar style="dark" />
       {!ready ? <View style={styles.loading}><Brand /><ActivityIndicator color={colors.accent} /></View>
         : accountError ? <View style={layout.scroll}>
+          <WallPaintButton text={copy[language]} />
           <Status error>{copy[language].accountUnavailable}</Status>
           <Button label={copy[language].retry} onPress={() => setAttempt((current) => current + 1)} />
         </View>

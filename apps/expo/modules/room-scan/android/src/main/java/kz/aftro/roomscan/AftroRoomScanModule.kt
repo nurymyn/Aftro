@@ -18,6 +18,12 @@ class AftroRoomScanModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AftroRoomScan")
 
+    AsyncFunction("startWallPaint") {
+      val activity = checkNotNull(appContext.currentActivity) { "No foreground activity" }
+      activity.startActivity(Intent(activity, WallPaintActivity::class.java))
+      android.util.Log.d("AftroPaint", "action=open source=menu")
+    }.runOnQueue(Queues.MAIN)
+
     Function("logRoomPut") { result: String ->
       val flags = appContext.reactContext?.applicationInfo?.flags ?: 0
       if ((flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {

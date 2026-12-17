@@ -7,6 +7,7 @@ type Labels = { hint: string; cancel: string; finish: string; walls: string } | 
 
 export const roomScanner = requireOptionalNativeModule<{
   logRoomPut?(result: string): void;
+  startWallPaint?(): Promise<void>;
   isSupported(): Promise<boolean>;
   startScan(labels: Labels): Promise<unknown>;
   /** Missing in development builds made before the live camera was added. */

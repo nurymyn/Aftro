@@ -5,6 +5,7 @@ import { accountClient as api } from './accountClient';
 import { copy, type Language } from './copy';
 import { maxPasswordLength, minPasswordLength, normalizeIdentifier, type AccountIdentity, type LocalAccount, type LoginMethod } from './credentials';
 import { activateLocalAccount, cacheSharedAccount, findAlternateLocalAccount, findLocalAccount, verifyLocalPassword } from './localAccount';
+import { WallPaintButton } from './WallPaintButton';
 import { Brand, Button, Field, LanguagePicker, Status, Switcher, colors, layout, roomImages } from './ui';
 
 type AuthMode = 'login' | 'register';
@@ -127,6 +128,7 @@ export function AuthScreen({ account, language, onLanguage, onAuth, onOnlineAuth
     <KeyboardAvoidingView style={layout.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={layout.scroll}>
         <Brand />
+        <WallPaintButton text={text} />
         <View style={styles.intro}>
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={styles.title}>{action}</Text>
