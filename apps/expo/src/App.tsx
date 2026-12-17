@@ -200,7 +200,7 @@ function Workspace({ account, online, language, onLanguage, onSignOut }: {
         <WallPaintButton text={text} />
         <LiveCameraPanel text={text} finish={liveFinish} onFinish={setLiveFinish} />
       </ScrollView>}
-      {chat && <AssistantChat room={chat.plan} language={language} token={online?.accessToken}
+      {chat && <AssistantChat room={chat.plan} language={language}
         onClose={() => setChat(null)} onApply={(plan) => {
           openRoom(plan, false, chat.id);
           setChat(null);

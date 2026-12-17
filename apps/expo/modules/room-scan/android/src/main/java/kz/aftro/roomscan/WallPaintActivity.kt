@@ -61,7 +61,8 @@ class WallPaintActivity : Activity() {
     .map { Color.parseColor(it) }
   private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
-  private data class Finish(var color: Int, var strength: Int, var detail: Int, var dense: Boolean)
+  private data class Finish(var color: Int, var strength: Int, var detail: Int, var dense: Boolean,
+    var material: Laminate = Laminate.NONE, var scale: Int = 100, var heightCm: Int = 140)
   private var wallFinish = Finish(colors[0], 95, 15, true)
   private var floorFinish = Finish(colors[2], 95, 80, false)
   private var taps = PaintTapState()
@@ -86,6 +87,12 @@ class WallPaintActivity : Activity() {
     }
     update(wallFinish, false)
     update(floorFinish, true)
+    renderer.material.apply {
+      height = floorFinish.heightCm / 100f
+      scale = floorFinish.scale / 100f
+      floorSelected = mode == PaintMode.FLOOR
+      style = floorFinish.material
+    }
     renderer.debug = debug
     preview?.requestRender()
   }
@@ -144,8 +151,11 @@ class WallPaintActivity : Activity() {
     init {
       renderer.cameraFps = 0f
       renderer.tiltDown = 0f
-      sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let { sensor ->
-        sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI, handler)
+      if (sensors != null) {
+        for (type in intArrayOf(Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GAME_ROTATION_VECTOR)) {
+          val sensor = sensors.getDefaultSensor(type) ?: continue
+          if (sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME, handler)) break
+        }
       }
     }
 
@@ -166,6 +176,7 @@ class WallPaintActivity : Activity() {
     override fun onSensorChanged(event: SensorEvent) {
       SensorManager.getRotationMatrixFromVector(matrix, event.values)
       // Back camera looks along -Z. Its downward component is independent of display rotation.
+      renderer.material.orientation(matrix)
       renderer.tiltDown = matrix[8].coerceIn(0f, 1f)
     }
 
@@ -212,7 +223,8 @@ class WallPaintActivity : Activity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     fun save(key: String, value: Finish) {
-      outState.putIntArray(key, intArrayOf(value.color, value.strength, value.detail, if (value.dense) 1 else 0))
+      outState.putIntArray(key, intArrayOf(value.color, value.strength, value.detail, if (value.dense) 1 else 0,
+        value.material.ordinal, value.scale, value.heightCm))
     }
     save("wall", wallFinish)
     save("floor", floorFinish)
@@ -223,7 +235,8 @@ class WallPaintActivity : Activity() {
 
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
-    fun restore(key: String) = state?.getIntArray(key)?.let { Finish(it[0], it[1], it[2], it[3] != 0) }
+    fun restore(key: String) = state?.getIntArray(key)?.let { Finish(it[0], it[1], it[2], it[3] != 0,
+      Laminate.values()[it.getOrElse(4) { 0 }], it.getOrElse(5) { 100 }, it.getOrElse(6) { 140 }) }
     wallFinish = restore("wall") ?: wallFinish
     floorFinish = restore("floor") ?: floorFinish
     taps = PaintTapState(state?.getString("tap"))
@@ -247,6 +260,8 @@ class WallPaintActivity : Activity() {
     setPadding(dp(4), 0, dp(4), 0)
   }
 
+  private lateinit var checkMaterial: () -> Unit
+
   private fun buildControls() {
     val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val panel = LinearLayout(this).apply {
@@ -257,7 +272,9 @@ class WallPaintActivity : Activity() {
     }
     val params = if (landscape) FrameLayout.LayoutParams(dp(332), -2, Gravity.END or Gravity.CENTER_VERTICAL)
       else FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
-    layout.addView(panel, params)
+    val scroller = android.widget.ScrollView(this)
+    scroller.addView(panel, -1, -2)
+    layout.addView(scroller, params)
     val actions = LinearLayout(this)
     val modeButton = button("").apply { contentDescription = "Сменить режим касания" }
     actions.addView(modeButton, LinearLayout.LayoutParams(0, -1, 1.15f))
@@ -304,16 +321,17 @@ class WallPaintActivity : Activity() {
       }
     }
 
-    fun slider(label: String, update: (Finish, Int) -> Unit): SeekBar {
+    fun slider(label: String, limit: Int = 100, format: (Int) -> String = { "$it%" },
+      update: (Finish, Int) -> Unit): SeekBar {
       val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
       val caption = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f }
-      row.addView(caption, dp(113), -2)
+      row.addView(caption, dp(if (limit == 100) 113 else 150), -2)
       val control = SeekBar(this).apply {
-        max = 100
+        max = limit
         contentDescription = label
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
           override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-            caption.text = "$label $value%"
+            caption.text = "$label ${format(value)}"
             if (!fromUser || mode == PaintMode.ERASE) return
             update(finishForMode, value)
             active?.let(::applyFinishes)
@@ -328,8 +346,20 @@ class WallPaintActivity : Activity() {
       panel.addView(row, -1, dp(40))
       return control
     }
+    val options = LinearLayout(this)
+    val choices = listOf("Цвет", "Тонировка", "Ламинат\nсветлый", "Ламинат\nтёмный")
+    val buttons = choices.map { label ->
+      button(label).apply {
+        textSize = 12f
+        setPadding(0, 0, 0, 0)
+        options.addView(this, LinearLayout.LayoutParams(0, -1, 1f))
+      }
+    }
+    panel.addView(options, -1, dp(52))
     val strength = slider("Плотность") { s, value -> s.strength = value }
     val detail = slider("Текстура") { s, value -> s.detail = value }
+    val scaleBar = slider("Масштаб", 150, { "${it + 50}%" }) { s, value -> s.scale = value + 50 }
+    val heightBar = slider("Высота камеры", 120, { "${(it + 80) / 100f} м" }) { s, value -> s.heightCm = value + 80 }
     val palette = LinearLayout(this)
     panel.addView(palette, -1, dp(48))
     val names = listOf("Светло-голубой", "Зелёный", "Персиковый", "Жёлтый", "Сиреневый", "Розовый")
@@ -353,6 +383,27 @@ class WallPaintActivity : Activity() {
         else -> "Тонировка"
       }
       finishButton.isEnabled = !erase
+      val floor = mode == PaintMode.FLOOR
+      val wood = floor && settings.material != Laminate.NONE
+      options.visibility = if (floor) View.VISIBLE else View.GONE
+      finishButton.visibility = if (floor) View.GONE else View.VISIBLE
+      palette.visibility = if (wood) View.GONE else View.VISIBLE
+      val selected = when (settings.material) {
+        Laminate.LIGHT -> 2
+        Laminate.DARK -> 3
+        Laminate.NONE -> if (settings.dense) 0 else 1
+      }
+      buttons.forEachIndexed { i, item ->
+        item.isSelected = i == selected
+        item.setTextColor(Color.BLACK)
+        item.backgroundTintList = android.content.res.ColorStateList.valueOf(
+          if (item.isSelected) 0xffffa46d.toInt() else 0xffeeeeee.toInt())
+      }
+      for (bar in listOf(scaleBar, heightBar)) {
+        (bar.parent as View).visibility = if (wood) View.VISIBLE else View.GONE
+      }
+      scaleBar.progress = settings.scale - 50
+      heightBar.progress = settings.heightCm - 80
       strength.progress = settings.strength
       detail.progress = settings.detail
       strength.isEnabled = !erase
@@ -384,6 +435,27 @@ class WallPaintActivity : Activity() {
         }
       }
       palette.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
+    }
+    fun chooseFloor(index: Int) {
+      val unavailable = index >= 2 && active?.material?.ready != true
+      val choice = if (unavailable) 1 else index
+      if (unavailable) {
+        Toast.makeText(this, "Нет данных ориентации камеры. Включена тонировка.", Toast.LENGTH_LONG).show()
+      } else {
+        rememberFinish(PaintMode.FLOOR, floorFinish.copy())
+      }
+      floorFinish.dense = choice == 0
+      floorFinish.material = when (choice) {
+        2 -> Laminate.LIGHT
+        3 -> Laminate.DARK
+        else -> Laminate.NONE
+      }
+      refresh()
+      logAction("floorFinish choice=$choice")
+    }
+    buttons.forEachIndexed { index, item -> item.setOnClickListener { chooseFloor(index) } }
+    checkMaterial = {
+      if (floorFinish.material != Laminate.NONE && active?.material?.ready == false) chooseFloor(2)
     }
     redraw = ::refresh
     fun selectLayer(target: PaintMode = mode.next()) {
@@ -471,7 +543,12 @@ class WallPaintActivity : Activity() {
       val size = sizes.minBy { abs(it.width - 1280) + abs(it.height - 720) }
       val view = GLSurfaceView(this)
       preview = view
-      val renderer = WallPaintRenderer(view, size.width, size.height, sensor) { input ->
+      val physical = info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+      val focal = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+      val projection = if (physical != null && focal != null && focal > 0f) {
+        WallPaintProjection(size.width, size.height, physical.width, physical.height, focal)
+      } else null
+      val renderer = WallPaintRenderer(view, size.width, size.height, sensor, WallPaintMaterial(projection)) { input ->
         main.post {
           if (preview !== view) input.release() else {
             releaseCamera()
@@ -544,6 +621,7 @@ class WallPaintActivity : Activity() {
                 try {
                   val monitor = CameraMetrics(checkNotNull(active), getSystemService(SensorManager::class.java))
                   metrics = monitor
+                  main.postDelayed({ if (metrics === monitor) checkMaterial() }, 1500L)
                   value.setRepeatingRequest(request, monitor, monitor.handler)
                 } catch (e: Exception) { fail("Ошибка превью", e) }
               }

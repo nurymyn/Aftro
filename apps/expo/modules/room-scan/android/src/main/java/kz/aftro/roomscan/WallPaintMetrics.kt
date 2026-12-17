@@ -46,7 +46,9 @@ internal class PaintGpuTimer(private val samples: PaintTimes) {
     query = result[0]
   }
 
-  fun begin() {
+  private var pendingMaterial: PaintTimes? = null
+
+  fun begin(material: PaintTimes? = null) {
     if (query == 0) return
     if (pending) {
       G.glGetQueryObjectuiv(query,G.GL_QUERY_RESULT_AVAILABLE,result,0)
@@ -54,9 +56,13 @@ internal class PaintGpuTimer(private val samples: PaintTimes) {
       G.glGetQueryObjectuiv(query,G.GL_QUERY_RESULT,result,0)
       val ns = result[0]
       G.glGetIntegerv(disjoint,result,0)
-      if (result[0] == 0 && ns > 0) samples.add(ns.toLong())
+      if (result[0] == 0 && ns > 0) {
+        samples.add(ns.toLong())
+        pendingMaterial?.add(ns.toLong())
+      }
       pending = false
     }
+    pendingMaterial = material
     G.glBeginQuery(elapsed, query)
     active = true
   }

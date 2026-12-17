@@ -15,7 +15,7 @@ internal class WallPaintShadow(private val w: Int, private val h: Int) {
   // Private snapshot owned by the shadow worker until its upload completes.
   val luma = IntArray(w*h)
   val mask = ByteArray(w*h)
-  fun process() {
+  fun process(material: Boolean = false) {
     hist.fill(0)
     // Masked integral images keep adjacent furniture from darkening wall edges.
     var p = 0
@@ -44,7 +44,9 @@ internal class WallPaintShadow(private val w: Int, private val h: Int) {
     var median = 0
     while (remaining >= hist[median]) remaining -= hist[median++]
     // Compress the lighting ratio to keep the chosen paint dominant in deep shadows.
-    val gain = 128f * .55f / maxOf(48, median)
+    val gain = if (material) 128f / maxOf(1, median) else 128f * .55f / maxOf(48, median)
+    val low = if (material) 32 else 80
+    val high = if (material) 255 else 160
     p = 0
     for (y in 0 until h) {
       val t = maxOf(0, y - radius) * stride
@@ -55,7 +57,7 @@ internal class WallPaintShadow(private val w: Int, private val h: Int) {
         val n = counts[b+r] - counts[b+l] - counts[t+r] + counts[t+l]
         val sum = sums[b+r] - sums[b+l] - sums[t+r] + sums[t+l]
         val code = if (n == 0) 128 else
-          (128.5f + gain * (sum.toFloat() / n - median)).toInt().coerceIn(80, 160)
+          (128.5f + gain * (sum.toFloat() / n - median)).toInt().coerceIn(low, high)
         map[p++] = code.toByte()
       }
     }

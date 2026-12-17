@@ -19,6 +19,7 @@ internal class WallPaintRenderer(
   private val cameraWidth: Int,
   private val cameraHeight: Int,
   private val sensor: Int,
+  val material: WallPaintMaterial,
   private val ready: (SurfaceTexture) -> Unit
 ) : GLSurfaceView.Renderer {
   private val worker = Executors.newSingleThreadExecutor()
@@ -141,6 +142,7 @@ internal class WallPaintRenderer(
     G.glUseProgram(program)
     matrix = G.glGetUniformLocation(program, "transform")
     fun location(name: String) = G.glGetUniformLocation(program,name)
+    material.create(program)
     wallMode = location("wallMode")
     floorMode = location("floorMode")
     wallTint = location("wallTint")
@@ -186,6 +188,7 @@ internal class WallPaintRenderer(
     height = h
     displayDegrees = (view.display?.rotation ?: 0) * 90
     val g = WallPaintGeometry(cameraWidth, cameraHeight, w, h, sensor, displayDegrees, longSide)
+    material.configure(g, displayDegrees)
     geometry = g
     screen = g.matrix()
     val x = g.analysisW
@@ -278,7 +281,8 @@ internal class WallPaintRenderer(
       fence = G.glFenceSync(G.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
       G.glBindFramebuffer(G.GL_FRAMEBUFFER, 0)
     }
-    timer.begin()
+    val wood = material.bind(floorSeeds > 0)
+    timer.begin(if (wood) material.drawGpu else null)
     val submitted = System.nanoTime()
     finish(wall,wallMode,wallTint)
     finish(floor,floorMode,floorTint)
@@ -333,7 +337,7 @@ internal class WallPaintRenderer(
       current.process(input)
       // At most one lighting job. It owns both snapshots, never the analysis buffers.
       val wallLight = wall.dense && current.wallSeeds > 0
-      val floorLight = floor.dense && current.floorSeeds > 0
+      val floorLight = (floor.dense || material.style != Laminate.NONE) && current.floorSeeds > 0
       if ((wallLight || floorLight) && shadeBusy.compareAndSet(false,true)) {
         if (wallLight) {
           current.luma.copyInto(lighting[0].luma)
@@ -346,7 +350,7 @@ internal class WallPaintRenderer(
         lightingWorker.execute {
           val prepareStart = System.nanoTime()
           if (wallLight) lighting[0].process()
-          if (floorLight) lighting[1].process()
+          if (floorLight) lighting[1].process(material.style != Laminate.NONE)
           metrics.prep.add(System.nanoTime() - prepareStart)
           if (!closed) view.queueEvent {
             if (!closed && version == revision) {
@@ -442,6 +446,7 @@ internal class WallPaintRenderer(
       uniform vec3 wallMode, floorMode, wallTint, floorTint;
       uniform bool diagnostic;
       ${WallPaintShadow.GLSL}
+      ${WallPaintMaterial.GLSL}
       uniform bool paint;
 
       in vec2 uv;
@@ -490,6 +495,16 @@ internal class WallPaintRenderer(
             float adjusted = clamp(a + .32 * confidence * vote, 0., 1.);
             float feather = clamp(.95 * rate + min(.08, .4*grad), .045, .25);
             alpha = mix(adjusted, smoothstep(.5-feather,.5+feather,adjusted), .82);
+          }
+          if (ground && boards.x > .5 && alpha > .001) {
+            vec3 ray = floorRay * vec3(uv * 2. - 1., 1.);
+            float down = -ray.z;
+            alpha *= smoothstep(.06,.12,down);
+            if (down > .06) {
+              vec2 metres = ray.xy * (boards.y / (down * boards.z));
+              float lighting = texture(floorShadow,uv).r * (255.0 / 128.0);
+              dyed = clamp(laminate(metres, mode.y) * lighting, 0., 1.);
+            }
           }
           rgb = mix(rgb, dyed, alpha * mode.z);
           if (diagnostic) {
